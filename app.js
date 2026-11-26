@@ -1,0 +1,360 @@
+const ROOTS_KEY = "git-manager.roots";
+const state = {
+  roots: loadRoots(),
+  repositories: [],
+  selected: "",
+  statuses: new Map(),
+  mode: "output",
+  busy: false,
+};
+
+const $ = (selector) => document.querySelector(selector);
+const repositoryList = $("#repository-list");
+
+function loadRoots() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(ROOTS_KEY) || "[]");
+    return Array.isArray(stored) ? stored.filter((item) => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRoots() {
+  localStorage.setItem(ROOTS_KEY, JSON.stringify(state.roots));
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[char]);
+}
+
+function showToast(message, isError = false) {
+  const toast = $("#toast");
+  toast.textContent = message;
+  toast.classList.toggle("error", isError);
+  toast.classList.add("visible");
+  clearTimeout(showToast.timeout);
+  showToast.timeout = setTimeout(() => toast.classList.remove("visible"), 3200);
+}
+
+async function api(endpoint, data) {
+  const response = await fetch(`/api/${endpoint}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
+  return result;
+}
+
+function selectedRepository() {
+  return state.repositories.find((repo) => repo.path === state.selected);
+}
+
+function renderRoots() {
+  $("#root-list").innerHTML = state.roots.map((root, index) => `
+    <div class="root-chip">
+      <span title="${escapeHtml(root)}">${escapeHtml(root)}</span>
+      <button type="button" aria-label="Remove ${escapeHtml(root)}" data-remove-root="${index}">×</button>
+    </div>`).join("");
+}
+
+function renderRepositories() {
+  $("#repo-count").textContent = String(state.repositories.length);
+  if (!state.repositories.length) {
+    repositoryList.innerHTML = '<div class="empty-side">No repositories found yet. Add a root folder and scan.</div>';
+    $("#welcome").hidden = false;
+    $("#repository-view").hidden = true;
+    return;
+  }
+  repositoryList.innerHTML = state.repositories.map((repo) => {
+    const status = state.statuses.get(repo.path);
+    return `<button type="button" class="repo-nav ${repo.path === state.selected ? "selected" : ""}" data-repo="${escapeHtml(repo.path)}" title="${escapeHtml(repo.path)}">
+      <span class="repo-nav-icon" aria-hidden="true">⑂</span>
+      <span class="repo-nav-name">${escapeHtml(repo.name)}</span>
+      ${status && !status.clean ? '<span class="repo-nav-dirty" title="Has changes"></span>' : ""}
+    </button>`;
+  }).join("");
+  $("#welcome").hidden = true;
+  $("#repository-view").hidden = false;
+  renderSelectedRepository();
+}
+
+function renderSelectedRepository() {
+  const repo = selectedRepository();
+  if (!repo) return;
+  $("#repo-name").textContent = repo.name;
+  $("#repo-parent").textContent = "REPOSITORY";
+  $("#repo-path").textContent = repo.path;
+  const status = state.statuses.get(repo.path);
+  $("#repo-branch").textContent = status?.branch || "—";
+  const label = $("#repo-status-label");
+  if (!status) {
+    label.textContent = "Not refreshed";
+    label.className = "status-label";
+  } else {
+    label.textContent = status.clean ? "Working tree clean" : `${status.files.length} changed file${status.files.length === 1 ? "" : "s"}`;
+    label.className = `status-label ${status.clean ? "clean" : "dirty"}`;
+  }
+  renderChanges(status);
+  repositoryList.querySelectorAll(".repo-nav").forEach((item) => {
+    item.classList.toggle("selected", item.dataset.repo === state.selected);
+  });
+}
+
+function renderChanges(status) {
+  const files = status?.files || [];
+  $("#change-count").textContent = String(files.length);
+  if (!status) {
+    $("#changes-list").innerHTML = '<div class="no-changes">Refresh this repository to see its changes.</div>';
+    return;
+  }
+  if (!files.length) {
+    $("#changes-list").innerHTML = '<div class="no-changes">Working tree clean. Nothing to stage.</div>';
+    return;
+  }
+  $("#changes-list").innerHTML = files.map((file) => {
+    const staged = file.index_status !== " " && file.index_status !== "?";
+    const path = escapeHtml(file.path);
+    const fileArg = escapeHtml(file.path);
+    return `<div class="change-row">
+      <span class="change-status ${staged ? "staged" : ""}" title="Index / working tree">${escapeHtml(file.status)}</span>
+      <span class="change-path" title="${path}">${path}</span>
+      <div class="change-actions">
+        <button type="button" class="file-action" data-file-action="${staged ? "unstage_file" : "stage_file"}" data-file="${fileArg}">${staged ? "Unstage" : "Stage"}</button>
+        <button type="button" class="file-action" data-file-action="compare" data-file="${fileArg}">Compare</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function appendConsole(command, output = "", failed = false) {
+  const body = $("#console-body");
+  const placeholder = body.querySelector(".console-placeholder");
+  if (placeholder) placeholder.remove();
+  const entry = document.createElement("div");
+  entry.className = "console-entry";
+  const commandLine = document.createElement("div");
+  commandLine.className = "console-command";
+  commandLine.textContent = command;
+  const outputLine = document.createElement("div");
+  outputLine.className = `console-output${failed ? " error" : ""}`;
+  outputLine.textContent = output || (failed ? "Command failed without additional output." : "Completed successfully with no output.");
+  entry.append(commandLine, outputLine);
+  body.append(entry);
+  body.scrollTop = body.scrollHeight;
+}
+
+function setBusy(isBusy) {
+  state.busy = isBusy;
+  document.querySelectorAll(".action-button, .file-action, #terminal-form button, #scan-button, #welcome-scan, #changes-refresh").forEach((button) => {
+    button.disabled = isBusy;
+  });
+}
+
+async function refreshRepository(path = state.selected) {
+  if (!path) return;
+  const status = await api("status", { repo: path });
+  state.statuses.set(path, status);
+  renderRepositories();
+  if (state.selected === path) renderSelectedRepository();
+  return status;
+}
+
+async function scanAll() {
+  if (!state.roots.length) {
+    showToast("Add at least one root folder first.", true);
+    $("#root-input").focus();
+    return;
+  }
+  setBusy(true);
+  try {
+    const result = await api("scan", { roots: state.roots });
+    const previousSelection = state.selected;
+    state.repositories = result.repositories;
+    state.selected = state.repositories.some((repo) => repo.path === previousSelection)
+      ? previousSelection
+      : (state.repositories[0]?.path || "");
+    state.statuses.clear();
+    renderRepositories();
+    const statuses = await Promise.allSettled(state.repositories.map(async (repo) => {
+      state.statuses.set(repo.path, await api("status", { repo: repo.path }));
+    }));
+    const failed = statuses.filter((item) => item.status === "rejected").length;
+    renderRepositories();
+    if (result.errors.length) showToast(`${result.repositories.length} repositories found; ${result.errors.join(" ")}`, true);
+    else if (failed) showToast(`${result.repositories.length} repositories found; ${failed} status checks failed.`, true);
+    else showToast(`${result.repositories.length} repositories found.`);
+    if (state.selected) appendConsole("Scan all root folders", `${result.repositories.length} repository${result.repositories.length === 1 ? "" : "ies"} found.`);
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function runAction(action, extra = {}) {
+  const repo = selectedRepository();
+  if (!repo) return;
+  let message = "";
+  let confirmed = false;
+  if (action === "commit") {
+    message = window.prompt("Commit message:");
+    if (message === null) return;
+    if (!message.trim()) {
+      showToast("Commit message cannot be empty.", true);
+      return;
+    }
+  }
+  if (action === "discard") {
+    confirmed = window.confirm("Discard all tracked changes and permanently delete untracked files in this repository?");
+    if (!confirmed) return;
+  }
+  if (action === "hard_reset") {
+    confirmed = window.confirm("Hard reset this repository to the current commit? Tracked working-tree and staged changes will be lost.");
+    if (!confirmed) return;
+  }
+  if (action === "undo_commit") {
+    confirmed = window.confirm("Undo the last commit with a soft reset? The commit will be removed and its changes kept staged.");
+    if (!confirmed) return;
+  }
+  const commandNames = {
+    sync: "git fetch --prune && git pull --ff-only", stage_all: "git add -A",
+    unstage_all: "git reset -- .", commit: `git commit -m "${message}"`,
+    refresh: "git status", stash: "git stash push -u", stash_apply: "git stash apply",
+    stash_pop: "git stash pop", discard: "git reset --hard HEAD && git clean -fd",
+    undo_commit: "git reset --soft HEAD~1", hard_reset: "git reset --hard HEAD",
+    push: "git push", stage_file: `git add -- ${extra.path}`, unstage_file: `git restore --staged -- ${extra.path}`,
+  };
+  setBusy(true);
+  try {
+    if (action === "refresh") {
+      const status = await refreshRepository(repo.path);
+      const output = status.clean
+        ? `${status.summary}\nWorking tree clean.`
+        : `${status.summary}\n${status.files.map((file) => `${file.status} ${file.path}`).join("\n")}`;
+      appendConsole(commandNames.refresh, output);
+      return;
+    }
+    const result = await api("action", { repo: repo.path, action, message, confirmed, ...extra });
+    appendConsole(result.command || commandNames[action] || action, result.output, !result.ok);
+    if (!result.ok) showToast(`Command failed (exit ${result.returncode}).`, true);
+    await refreshRepository(repo.path);
+  } catch (error) {
+    appendConsole(commandNames[action] || action, error.message, true);
+    showToast(error.message, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function compareFile(path) {
+  const repo = selectedRepository();
+  if (!repo) return;
+  setBusy(true);
+  try {
+    const result = await api("compare", { repo: repo.path, path });
+    appendConsole(`git diff -- ${path}`, result.diff);
+    setMode("output");
+  } catch (error) {
+    appendConsole(`Compare ${path}`, error.message, true);
+    showToast(error.message, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  $("#output-mode").classList.toggle("active", mode === "output");
+  $("#terminal-mode").classList.toggle("active", mode === "terminal");
+  $("#terminal-form").hidden = mode !== "terminal";
+  $("#terminal-note").hidden = mode !== "terminal";
+  $("#console-context").textContent = mode === "terminal"
+    ? `Shell commands run from ${selectedRepository()?.path || "the repository root"}.`
+    : "Command output will appear here.";
+  if (mode === "terminal") $("#terminal-command").focus();
+}
+
+$("#root-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = $("#root-input");
+  const path = input.value.trim();
+  if (!path) return;
+  if (state.roots.includes(path)) {
+    showToast("That root folder is already in the list.");
+    return;
+  }
+  state.roots.push(path);
+  saveRoots();
+  renderRoots();
+  input.value = "";
+  showToast("Root folder added.");
+});
+
+$("#root-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-remove-root]");
+  if (!button) return;
+  state.roots.splice(Number(button.dataset.removeRoot), 1);
+  saveRoots();
+  renderRoots();
+});
+
+$("#scan-button").addEventListener("click", scanAll);
+$("#welcome-scan").addEventListener("click", scanAll);
+repositoryList.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-repo]");
+  if (!button) return;
+  state.selected = button.dataset.repo;
+  renderRepositories();
+  try {
+    await refreshRepository(state.selected);
+  } catch (error) {
+    appendConsole("git status", error.message, true);
+    showToast(error.message, true);
+  }
+});
+
+document.querySelector(".action-grid").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-action]");
+  if (button && !button.disabled) runAction(button.dataset.action);
+});
+$("#changes-refresh").addEventListener("click", () => runAction("refresh"));
+$("#changes-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-file-action]");
+  if (!button || button.disabled) return;
+  if (button.dataset.fileAction === "compare") compareFile(button.dataset.file);
+  else runAction(button.dataset.fileAction, { path: button.dataset.file });
+});
+$("#output-mode").addEventListener("click", () => setMode("output"));
+$("#terminal-mode").addEventListener("click", () => setMode("terminal"));
+$("#clear-console").addEventListener("click", () => {
+  $("#console-body").innerHTML = '<div class="console-placeholder">Console cleared.</div>';
+});
+$("#terminal-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("#terminal-command");
+  const command = input.value.trim();
+  const repo = selectedRepository();
+  if (!repo || !command) return;
+  input.value = "";
+  setBusy(true);
+  try {
+    const result = await api("terminal", { repo: repo.path, command });
+    appendConsole(result.command, result.output, !result.ok);
+    if (!result.ok) showToast(`Command failed (exit ${result.returncode}).`, true);
+    await refreshRepository(repo.path);
+  } catch (error) {
+    appendConsole(command, error.message, true);
+    showToast(error.message, true);
+  } finally {
+    setBusy(false);
+    input.focus();
+  }
+});
+
+renderRoots();
+renderRepositories();
