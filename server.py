@@ -4,10 +4,14 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
+import ipaddress
 import json
 import os
 import re
+import secrets
 import signal
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -21,7 +25,9 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 APP_DIR = Path(__file__).resolve().parent
 CACHE_FILE = Path.home() / ".git-manager" / "repositories.json"
+ACCESS_TOKEN = ""
 MAX_REQUEST_SIZE = 1_000_000
+PORT = 8765
 SKIP_DIRS = {".git", ".hg", ".svn"}
 WATCHED_FILES = ("server.py", "index.html", "styles.css", "app.js")
 RESTART_POLL_SECONDS = 0.5
@@ -33,6 +39,108 @@ class RequestError(Exception):
     def __init__(self, message: str, status: int = 400) -> None:
         super().__init__(message)
         self.status = status
+
+
+def _configured_bind_host() -> str:
+    host = os.environ.get("GIT_MANAGER_HOST", "127.0.0.1").strip()
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError as exc:
+        raise RuntimeError("GIT_MANAGER_HOST must be an IP address.") from exc
+    if not address.is_loopback and (
+        not address.is_private or address.is_link_local or address.is_multicast or address.is_unspecified
+    ):
+        raise RuntimeError("LAN binding is limited to private, non-link-local IP addresses.")
+    return str(address)
+
+
+def _load_or_create_access_token(token_path: Path) -> str:
+    try:
+        token = token_path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        token = secrets.token_urlsafe(32)
+        try:
+            descriptor = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            token = token_path.read_text(encoding="utf-8").strip()
+        else:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as token_file:
+                token_file.write(token + "\n")
+                token_file.flush()
+                os.fsync(token_file.fileno())
+    if not token:
+        raise RuntimeError(f"LAN access key file is empty: {token_path}")
+    os.chmod(token_path, 0o600)
+    return token
+
+
+def _prepare_lan_access(host: str, config_dir: Optional[Path] = None) -> tuple[str, ssl.SSLContext, Path, Path, str]:
+    directory = (config_dir or (Path.home() / ".git-manager")).expanduser().resolve()
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(directory, 0o700)
+    token_path = directory / "lan-access-token"
+    token = _load_or_create_access_token(token_path)
+    host_tag = hashlib.sha256(host.encode("ascii")).hexdigest()[:12]
+    certificate_path = directory / f"lan-certificate-{host_tag}.pem"
+    key_path = directory / f"lan-private-key-{host_tag}.pem"
+
+    certificate_valid = certificate_path.is_file() and key_path.is_file()
+    if certificate_valid:
+        verification = subprocess.run(
+            ["openssl", "verify", "-CAfile", str(certificate_path), str(certificate_path)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        certificate_valid = verification.returncode == 0
+
+    if not certificate_valid:
+        with tempfile.TemporaryDirectory(prefix=".lan-tls-", dir=directory) as temporary:
+            temporary_path = Path(temporary)
+            temporary_certificate = temporary_path / "certificate.pem"
+            temporary_key = temporary_path / "private-key.pem"
+            subject_alt_names = f"IP:{host},IP:127.0.0.1,DNS:localhost"
+            command = [
+                "openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-sha256",
+                "-days", "365", "-subj", "/CN=Git Manager LAN",
+                "-addext", f"subjectAltName={subject_alt_names}",
+                "-keyout", str(temporary_key), "-out", str(temporary_certificate),
+            ]
+            try:
+                result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise RuntimeError(f"Could not generate the LAN TLS certificate: {exc}") from exc
+            if result.returncode:
+                raise RuntimeError(result.stderr.strip() or "Could not generate the LAN TLS certificate.")
+            verification = subprocess.run(
+                ["openssl", "verify", "-CAfile", str(temporary_certificate), str(temporary_certificate)],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if verification.returncode:
+                raise RuntimeError(f"Generated LAN TLS certificate failed verification: {verification.stderr.strip()}")
+            os.chmod(temporary_key, 0o600)
+            os.replace(temporary_certificate, certificate_path)
+            os.replace(temporary_key, key_path)
+
+    os.chmod(key_path, 0o600)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(str(certificate_path), str(key_path))
+    fingerprint_result = subprocess.run(
+        ["openssl", "x509", "-in", str(certificate_path), "-noout", "-fingerprint", "-sha256"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if fingerprint_result.returncode:
+        raise RuntimeError(f"Could not read the LAN certificate fingerprint: {fingerprint_result.stderr.strip()}")
+    fingerprint = fingerprint_result.stdout.strip().split("=", 1)[-1].replace(":", "").lower()
+    return token, context, certificate_path, token_path, fingerprint
 
 
 def _run_git(repo: Path, *args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
@@ -558,6 +666,7 @@ class GitManagerHandler(SimpleHTTPRequestHandler):
         if path in {"/api/cache", "/api/version"}:
             try:
                 self._check_local_request()
+                self._check_api_access()
                 if path == "/api/cache":
                     self._json(_load_cache())
                 else:
@@ -594,23 +703,46 @@ class GitManagerHandler(SimpleHTTPRequestHandler):
         self.wfile.write(payload)
 
     def _check_local_request(self) -> None:
-        host = urlsplit("//" + self.headers.get("Host", "")).hostname
-        if host not in {"localhost", "127.0.0.1", "::1"}:
-            raise RequestError("This app only accepts requests addressed to localhost.", 403)
+        host_header = self.headers.get("Host", "")
+        try:
+            host_parts = urlsplit("//" + host_header)
+            host = host_parts.hostname
+            port = host_parts.port
+        except ValueError as exc:
+            raise RequestError("Invalid host header.", 403) from exc
+        bind_host = _configured_bind_host()
+        allowed_hosts = {"localhost", "127.0.0.1", "::1", bind_host}
+        if host not in allowed_hosts or port != PORT:
+            raise RequestError("This app only accepts requests addressed to its configured IP.", 403)
         origin = self.headers.get("Origin")
         if origin:
-            parsed = urlsplit(origin)
+            try:
+                parsed = urlsplit(origin)
+            except ValueError as exc:
+                raise RequestError("Invalid origin header.", 403) from exc
             origin_host = parsed.hostname
-            host_header = self.headers.get("Host", "").lower()
             origin_authority = parsed.netloc.lower()
-            if parsed.scheme != "http" or origin_host not in {"localhost", "127.0.0.1", "::1"}:
+            expected_scheme = "http" if ipaddress.ip_address(bind_host).is_loopback else "https"
+            if parsed.scheme != expected_scheme or origin_host not in allowed_hosts:
                 raise RequestError("Cross-origin requests are not allowed.", 403)
-            if origin_authority != host_header:
+            if origin_authority != host_header.lower():
                 raise RequestError("Cross-origin requests are not allowed.", 403)
+
+    def _check_api_access(self) -> None:
+        try:
+            client_address = ipaddress.ip_address(self.client_address[0])
+        except ValueError as exc:
+            raise RequestError("Could not verify the client address.", 403) from exc
+        if client_address.is_loopback:
+            return
+        authorization = self.headers.get("Authorization", "")
+        if not ACCESS_TOKEN or not hmac.compare_digest(authorization, f"Bearer {ACCESS_TOKEN}"):
+            raise RequestError("A valid LAN access key is required.", 401)
 
     def do_POST(self) -> None:
         try:
             self._check_local_request()
+            self._check_api_access()
             length = int(self.headers.get("Content-Length", "0"))
             if length < 0 or length > MAX_REQUEST_SIZE:
                 raise RequestError("Request body is too large.", 413)
@@ -706,14 +838,28 @@ class GitManagerHandler(SimpleHTTPRequestHandler):
 
 
 def _serve() -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", 8765), GitManagerHandler)
+    global ACCESS_TOKEN
+    bind_host = _configured_bind_host()
+    address = ipaddress.ip_address(bind_host)
+    tls_context = None
+    if not address.is_loopback:
+        ACCESS_TOKEN, tls_context, certificate_path, token_path, fingerprint = _prepare_lan_access(bind_host)
+    server = ThreadingHTTPServer((bind_host, PORT), GitManagerHandler)
+    if tls_context:
+        server.socket = tls_context.wrap_socket(server.socket, server_side=True)
     server.daemon_threads = False
     server.block_on_close = True
     signal.signal(
         signal.SIGTERM,
         lambda _signum, _frame: threading.Thread(target=server.shutdown, daemon=True).start(),
     )
-    print("Git Manager is running at http://127.0.0.1:8765")
+    if tls_context:
+        print(f"Git Manager is running at https://{bind_host}:{PORT}")
+        print(f"Access key file: {token_path}")
+        print(f"Trust this certificate on client devices: {certificate_path}")
+        print(f"Certificate SHA-256 fingerprint: {fingerprint}")
+    else:
+        print(f"Git Manager is running at http://{bind_host}:{PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

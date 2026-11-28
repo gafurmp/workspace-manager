@@ -25,8 +25,8 @@
         </div>
 
         <div class="sidebar-bottom">
-          <div class="local-badge"><span class="pulse"></span> Local only</div>
-          <p>Repositories and commands stay on this machine.</p>
+          <div class="local-badge"><span class="pulse"></span> Runs on this host</div>
+          <p>Git operations and terminal commands run on this machine.</p>
         </div>
       </aside>
 
@@ -67,6 +67,19 @@
             <div class="clone-form-actions">
               <button class="button button-secondary" id="clone-cancel" type="button">Cancel</button>
               <button class="button button-primary" id="clone-submit" type="submit">Clone</button>
+            </div>
+          </form>
+        </dialog>
+
+        <dialog class="clone-dialog access-dialog" id="access-dialog" aria-labelledby="access-title">
+          <form class="clone-form" id="access-form">
+            <h2 id="access-title">LAN access key</h2>
+            <p>Enter the key stored on the host at <code>~/.git-manager/lan-access-token</code>.</p>
+            <label for="access-token">Access key</label>
+            <input id="access-token" type="password" autocomplete="current-password" required>
+            <div class="clone-form-actions">
+              <button class="button button-secondary" id="access-cancel" type="button">Cancel</button>
+              <button class="button button-primary" type="submit">Connect</button>
             </div>
           </form>
         </dialog>

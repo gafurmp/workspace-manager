@@ -1,4 +1,5 @@
 const ROOTS_KEY = "git-manager.roots";
+const ACCESS_TOKEN_KEY = "git-manager.lan-access-key";
 const CACHE_REFRESH_ACTIONS = new Set(["sync", "switch_branch", "checkout", "create_branch"]);
 const state = {
   roots: loadRoots(),
@@ -11,6 +12,8 @@ const state = {
 };
 let appVersion = "";
 let versionPollFailures = 0;
+let accessTokenPrompt;
+let resolveAccessTokenPrompt;
 
 const $ = (selector) => document.querySelector(selector);
 const repositoryList = $("#repository-list");
@@ -43,22 +46,63 @@ function showToast(message, isError = false) {
   showToast.timeout = setTimeout(() => toast.classList.remove("visible"), 3200);
 }
 
-async function api(endpoint, data) {
-  const response = await fetch(`/api/${endpoint}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
+function requestAccessToken() {
+  if (!accessTokenPrompt) {
+    accessTokenPrompt = new Promise((resolve) => {
+      resolveAccessTokenPrompt = resolve;
+      $("#access-token").value = "";
+      $("#access-dialog").showModal();
+      $("#access-token").focus();
+    }).finally(() => {
+      accessTokenPrompt = null;
+    });
+  }
+  return accessTokenPrompt;
+}
+
+function finishAccessTokenPrompt(token) {
+  const resolve = resolveAccessTokenPrompt;
+  resolveAccessTokenPrompt = null;
+  if ($("#access-dialog").open) $("#access-dialog").close();
+  if (resolve) resolve(token);
+}
+
+async function requestJson(url, options) {
+  const send = (token) => fetch(url, {
+    ...options,
+    headers: {
+      ...(options.headers || {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
   });
+  let token = localStorage.getItem(ACCESS_TOKEN_KEY) || "";
+  let response = await send(token);
+  if (response.status === 401) {
+    localStorage.removeItem(ACCESS_TOKEN_KEY);
+    token = await requestAccessToken();
+    if (!token) throw new Error("LAN access key is required.");
+    localStorage.setItem(ACCESS_TOKEN_KEY, token);
+    response = await send(token);
+    if (response.status === 401) {
+      localStorage.removeItem(ACCESS_TOKEN_KEY);
+      throw new Error("The LAN access key was not accepted.");
+    }
+  }
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
   return result;
 }
 
+async function api(endpoint, data) {
+  return requestJson(`/api/${endpoint}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
 async function apiGet(endpoint) {
-  const response = await fetch(`/api/${endpoint}`, { cache: "no-store" });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
-  return result;
+  return requestJson(`/api/${endpoint}`, { cache: "no-store" });
 }
 
 function selectedRepository() {
@@ -400,6 +444,18 @@ $("#clone-form").addEventListener("submit", async (event) => {
   } finally {
     setBusy(false);
   }
+});
+
+$("#access-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const token = $("#access-token").value.trim();
+  if (!token) return;
+  finishAccessTokenPrompt(token);
+});
+$("#access-cancel").addEventListener("click", () => finishAccessTokenPrompt(""));
+$("#access-dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  finishAccessTokenPrompt("");
 });
 
 $("#scan-button").addEventListener("click", scanAll);

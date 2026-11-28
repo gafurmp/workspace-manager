@@ -29,6 +29,14 @@ Repository actions also support switching branches, checking out branches/tags/c
 
 The server watches its Python and frontend source files. When they change, it gracefully restarts the server; open app pages detect the update and reload automatically.
 
-The app binds only to localhost. Repository actions and terminal commands are executed on this machine, with the selected repository as the working directory. Terminal mode runs one shell command at a time; commands that require an interactive prompt or full-screen terminal are not supported.
+By default the app binds only to localhost. To enable access from trusted devices on the same private network, set `GIT_MANAGER_HOST` to this host's private IP address before starting it:
+
+```sh
+GIT_MANAGER_HOST=192.168.1.20 python3 server.py
+```
+
+LAN mode serves HTTPS only, binds to that specific private IP, and requires an access key for API requests from other devices. On first run it creates a self-signed certificate and a random access key under `~/.git-manager/`; the startup output lists the certificate path and SHA-256 fingerprint. Trust the certificate on each client device before connecting to `https://<host-private-ip>:8765`, then enter the key stored in `~/.git-manager/lan-access-token`. Keep the key private and do not forward the app's port outside your trusted network. OpenSSL is required to generate the certificate.
+
+Repository actions and terminal commands are executed on this machine, with the selected repository as the working directory. Terminal mode runs one shell command at a time; commands that require an interactive prompt or full-screen terminal are not supported.
 
 **Destructive actions:** Discard changes deletes untracked files and resets tracked changes. Hard reset discards tracked working-tree and staged changes. Undo last commit uses a soft reset and keeps the commit's changes staged. Each action asks for confirmation where appropriate.

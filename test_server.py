@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,13 @@ import server
 
 
 class GitManagerTests(unittest.TestCase):
+    def test_lan_bind_address_must_be_private(self):
+        with patch.dict(os.environ, {"GIT_MANAGER_HOST": "192.168.2.139"}):
+            self.assertEqual(server._configured_bind_host(), "192.168.2.139")
+        with patch.dict(os.environ, {"GIT_MANAGER_HOST": "8.8.8.8"}):
+            with self.assertRaises(RuntimeError):
+                server._configured_bind_host()
+
     def test_discover_finds_repository_once_across_overlapping_roots(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
