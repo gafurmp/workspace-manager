@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import signal
+import shutil
 import ssl
 import subprocess
 import sys
@@ -284,6 +285,52 @@ def _clone_repository(root_value: object, url_value: object) -> dict[str, object
         "ok": result.returncode == 0,
         "command": f"git clone <repository URL> {destination}",
         "output": output,
+        "returncode": result.returncode,
+    }
+
+
+def _open_in_vscode(repo: Path) -> dict[str, object]:
+    code = shutil.which("code")
+    if code:
+        command = [code, "--reuse-window", str(repo)]
+        display_command = f"code --reuse-window {repo}"
+    elif sys.platform == "darwin" and shutil.which("open"):
+        command = [shutil.which("open") or "open", "-a", "Visual Studio Code", str(repo)]
+        display_command = f"open -a 'Visual Studio Code' {repo}"
+    else:
+        return {
+            "ok": False,
+            "command": "code",
+            "output": "Could not find the VS Code command-line launcher. Install it or add `code` to PATH.",
+            "returncode": 127,
+        }
+
+    try:
+        result = subprocess.run(
+            command,
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        parts = (exc.stdout or "", exc.stderr or "")
+        output = "".join(part.decode("utf-8", errors="replace") if isinstance(part, bytes) else part for part in parts)
+        return {
+            "ok": False,
+            "command": display_command,
+            "output": output or "VS Code launch command timed out after 30 seconds.",
+            "returncode": -1,
+        }
+    except OSError as exc:
+        return {"ok": False, "command": display_command, "output": str(exc), "returncode": -1}
+    return {
+        "ok": result.returncode == 0,
+        "command": display_command,
+        "output": (result.stdout + result.stderr).strip() or ("VS Code launch requested." if result.returncode == 0 else ""),
         "returncode": result.returncode,
     }
 
@@ -765,6 +812,8 @@ class GitManagerHandler(SimpleHTTPRequestHandler):
                         response["cache_errors"] = cache["errors"]
             elif self.path == "/api/status":
                 response = _status(_repo_path(body.get("repo")))
+            elif self.path == "/api/open-vscode":
+                response = _open_in_vscode(_repo_path(body.get("repo")))
             elif self.path == "/api/action":
                 repo = _repo_path(body.get("repo"))
                 action = body.get("action")

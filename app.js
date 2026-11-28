@@ -227,7 +227,7 @@ function appendConsole(command, output = "", failed = false) {
 
 function setBusy(isBusy) {
   state.busy = isBusy;
-  document.querySelectorAll(".action-button, .file-action, #terminal-form button, #scan-button, #welcome-scan, #changes-refresh, .root-clone-button, [data-remove-root], #clone-submit").forEach((button) => {
+  document.querySelectorAll(".action-button, .file-action, #terminal-form button, #scan-button, #welcome-scan, #changes-refresh, .root-clone-button, [data-remove-root], #clone-submit, #open-vscode").forEach((button) => {
     button.disabled = isBusy;
   });
 }
@@ -481,6 +481,22 @@ $("#changes-refresh").addEventListener("click", () => runAction("refresh"));
 $("#open-remote").addEventListener("click", () => {
   const remoteUrl = state.statuses.get(state.selected)?.remote_url || selectedRepository()?.remote_url;
   if (remoteUrl) window.open(remoteUrl, "_blank", "noopener,noreferrer");
+});
+$("#open-vscode").addEventListener("click", async () => {
+  const repo = selectedRepository();
+  if (!repo) return;
+  setBusy(true);
+  try {
+    const result = await api("open-vscode", { repo: repo.path });
+    appendConsole(result.command, result.output, !result.ok);
+    if (result.ok) showToast("Opening repository in VS Code on this host.");
+    else showToast(`Could not open VS Code (exit ${result.returncode}).`, true);
+  } catch (error) {
+    appendConsole("Open in VS Code", error.message, true);
+    showToast(error.message, true);
+  } finally {
+    setBusy(false);
+  }
 });
 $("#changes-list").addEventListener("click", (event) => {
   const button = event.target.closest("[data-file-action]");

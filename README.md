@@ -25,6 +25,8 @@ Use **Clone here** next to any configured root to clone a repository into that f
 
 After a repository status refresh, its current branch appears beside the repository name. **Open remote** opens the selected branch's configured remote (or `origin` if there is no branch-specific remote) when a web URL can be derived.
 
+**Open in VS Code** launches the selected repository on the host machine. It uses the `code` command when available, with the macOS Visual Studio Code app as a fallback.
+
 Repository actions also support switching branches, checking out branches/tags/commits, and creating a branch. Creating a branch switches to it and immediately pushes it to the current branch's remote (or `origin`).
 
 The server watches its Python and frontend source files. When they change, it gracefully restarts the server; open app pages detect the update and reload automatically.

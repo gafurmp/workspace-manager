@@ -15,6 +15,29 @@ class GitManagerTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 server._configured_bind_host()
 
+    def test_open_vscode_uses_the_cli_for_the_selected_repository(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve()
+            fake_result = server.subprocess.CompletedProcess([], 0, "", "")
+            with patch.object(server.shutil, "which", return_value="/usr/local/bin/code"), patch.object(
+                server.subprocess, "run", return_value=fake_result
+            ) as run:
+                result = server._open_in_vscode(repo)
+
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["command"], f"code --reuse-window {repo}")
+            self.assertEqual(result["output"], "VS Code launch requested.")
+            run.assert_called_once_with(
+                ["/usr/local/bin/code", "--reuse-window", str(repo)],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
+
     def test_discover_finds_repository_once_across_overlapping_roots(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
