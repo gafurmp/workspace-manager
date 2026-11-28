@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import server
 
@@ -16,6 +17,43 @@ class GitManagerTests(unittest.TestCase):
             result = server._discover([str(root), str(repo)])
 
             self.assertEqual([item["path"] for item in result["repositories"]], [str(repo.resolve())])
+
+    def test_clone_repository_clones_into_selected_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            remote = root / "sample.git"
+            work = root / "work"
+            clone_root = root / "projects"
+            work.mkdir()
+            clone_root.mkdir()
+            self.run_git(root, "init", "--bare", "-q", str(remote))
+            self.run_git(work, "init", "-q", "-b", "main")
+            self.run_git(work, "config", "user.email", "test@example.com")
+            self.run_git(work, "config", "user.name", "Test User")
+            (work / "file.txt").write_text("content\n")
+            self.run_git(work, "add", "file.txt")
+            self.run_git(work, "commit", "-m", "initial")
+            self.run_git(work, "remote", "add", "origin", str(remote))
+            self.run_git(work, "push", "--set-upstream", "origin", "main")
+
+            result = server._clone_repository(str(clone_root), remote.as_uri())
+
+            self.assertTrue(result["ok"], result["output"])
+            self.assertTrue((clone_root / "sample" / ".git").exists())
+            self.assertEqual(
+                self.run_git(clone_root / "sample", "branch", "--show-current").stdout.decode().strip(),
+                "main",
+            )
+            self.assertNotIn(remote.as_uri(), result["command"])
+
+    def test_clone_repository_rejects_unsafe_urls(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+
+            with self.assertRaises(server.RequestError):
+                server._clone_repository(str(root), "https://github.com/owner/%2e%2e")
+            with self.assertRaises(server.RequestError):
+                server._clone_repository(str(root), "--upload-pack=command")
 
     def test_status_lists_changed_and_untracked_paths(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -59,11 +97,186 @@ class GitManagerTests(unittest.TestCase):
             self.assertIn("+after", tracked_diff)
             self.assertIn("+new", untracked_diff)
 
+    def test_status_returns_browser_url_for_remote_without_credentials(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve()
+            self.run_git(repo, "init", "-q")
+            self.run_git(
+                repo,
+                "remote",
+                "add",
+                "origin",
+                "https://user:secret@github.com/example/project.git",
+            )
+
+            status = server._status(repo)
+
+            self.assertEqual(status["remote_url"], "https://github.com/example/project")
+
+    def test_ssh_remote_converts_to_web_url_without_ssh_port(self):
+        self.assertEqual(
+            server._web_repository_url("ssh://git@github.com:2222/example/project.git"),
+            "https://github.com/example/project",
+        )
+
+    def test_status_prefers_current_branch_remote(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve()
+            self.run_git(repo, "init", "-q")
+            self.run_git(repo, "config", "user.email", "test@example.com")
+            self.run_git(repo, "config", "user.name", "Test User")
+            (repo / "file.txt").write_text("content\n")
+            self.run_git(repo, "add", "file.txt")
+            self.run_git(repo, "commit", "-m", "initial")
+            self.run_git(repo, "remote", "add", "origin", "https://github.com/example/origin.git")
+            self.run_git(repo, "remote", "add", "upstream", "git@github.com:example/upstream.git")
+            branch = self.run_git(repo, "branch", "--show-current").stdout.decode().strip()
+            self.run_git(repo, "config", f"branch.{branch}.remote", "upstream")
+
+            status = server._status(repo)
+
+            self.assertEqual(status["remote_url"], "https://github.com/example/upstream")
+
+    def test_unborn_repository_reports_its_branch_name(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve()
+            self.run_git(repo, "init", "-q")
+            branch = self.run_git(repo, "branch", "--show-current").stdout.decode().strip()
+
+            self.assertEqual(server._status(repo)["branch"], branch)
+
+    def test_scan_replaces_cache_and_persists_new_repository_branch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "projects"
+            repo = root / "sample"
+            repo.mkdir(parents=True)
+            self.run_git(repo, "init", "-q")
+            self.run_git(repo, "config", "user.email", "test@example.com")
+            self.run_git(repo, "config", "user.name", "Test User")
+            (repo / "file.txt").write_text("content\n")
+            self.run_git(repo, "add", "file.txt")
+            self.run_git(repo, "commit", "-m", "initial")
+            cache_path = Path(temporary) / "cache" / "repositories.json"
+
+            with patch.object(server, "CACHE_FILE", cache_path):
+                server._save_cache(
+                    [str(root)],
+                    [{"path": str(root / "removed"), "name": "removed", "branch": "old"}],
+                )
+                result = server._sync_cache([str(root)])
+                cached = server._load_cache()
+
+            self.assertEqual([item["path"] for item in cached["repositories"]], [str(repo.resolve())])
+            self.assertEqual(cached["repositories"][0]["branch"], result["repositories"][0]["status"]["branch"])
+            self.assertEqual(cached["repositories"][0]["name"], "sample")
+            self.assertEqual(list(cache_path.parent.iterdir()), [cache_path])
+
+    def test_application_version_changes_when_watched_source_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            app_dir = Path(temporary)
+            source = app_dir / "app.js"
+            source.write_text("first version")
+
+            with patch.object(server, "APP_DIR", app_dir), patch.object(server, "WATCHED_FILES", ("app.js",)):
+                first_version = server._code_version()
+                source.write_text("updated version")
+                second_version = server._code_version()
+
+            self.assertNotEqual(first_version, second_version)
+
+    def test_update_preflight_rejects_invalid_python(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            script = Path(temporary) / "server.py"
+            script.write_text("def invalid(:\n")
+
+            error = server._preflight_update(str(script))
+
+            self.assertIn("SyntaxError", error)
+
+    def test_branch_switch_and_checkout_update_current_branch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve()
+            self.run_git(repo, "init", "-q", "-b", "main")
+            self.run_git(repo, "config", "user.email", "test@example.com")
+            self.run_git(repo, "config", "user.name", "Test User")
+            (repo / "file.txt").write_text("content\n")
+            self.run_git(repo, "add", "file.txt")
+            self.run_git(repo, "commit", "-m", "initial")
+            self.run_git(repo, "branch", "feature")
+
+            switched = server._action(repo, {"action": "switch_branch", "branch": "feature"})
+            self.assertTrue(switched["ok"])
+            self.assertEqual(server._status(repo)["branch"], "feature")
+
+            checked_out = server._action(repo, {"action": "checkout", "ref": "main"})
+            self.assertTrue(checked_out["ok"])
+            self.assertEqual(server._status(repo)["branch"], "main")
+
+    def test_branch_actions_reject_invalid_names_and_unknown_refs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve()
+            self.run_git(repo, "init", "-q", "-b", "main")
+            self.run_git(repo, "config", "user.email", "test@example.com")
+            self.run_git(repo, "config", "user.name", "Test User")
+            (repo / "file.txt").write_text("content\n")
+            self.run_git(repo, "add", "file.txt")
+            self.run_git(repo, "commit", "-m", "initial")
+
+            with self.assertRaises(server.RequestError):
+                server._action(repo, {"action": "switch_branch", "branch": "bad..name"})
+            with self.assertRaises(server.RequestError):
+                server._action(repo, {"action": "checkout", "ref": "missing-ref"})
+
+            self.assertEqual(server._status(repo)["branch"], "main")
+
+    def test_new_branch_is_created_switched_to_and_pushed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            repo = root / "repo"
+            remote = root / "remote.git"
+            repo.mkdir()
+            self.run_git(root, "init", "--bare", "-q", str(remote))
+            self.run_git(repo, "init", "-q", "-b", "main")
+            self.run_git(repo, "config", "user.email", "test@example.com")
+            self.run_git(repo, "config", "user.name", "Test User")
+            (repo / "file.txt").write_text("content\n")
+            self.run_git(repo, "add", "file.txt")
+            self.run_git(repo, "commit", "-m", "initial")
+            self.run_git(repo, "remote", "add", "origin", str(remote))
+            self.run_git(repo, "push", "--set-upstream", "origin", "main")
+
+            result = server._action(repo, {"action": "create_branch", "branch": "feature/new"})
+
+            self.assertTrue(result["ok"], result["output"])
+            self.assertEqual(server._status(repo)["branch"], "feature/new")
+            self.assertEqual(
+                self.run_git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+                .stdout.decode()
+                .strip(),
+                "origin/feature/new",
+            )
+            self.run_git(root, "--git-dir", str(remote), "show-ref", "--verify", "refs/heads/feature/new")
+
+    def test_create_branch_requires_a_remote_before_switching(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve()
+            self.run_git(repo, "init", "-q", "-b", "main")
+            self.run_git(repo, "config", "user.email", "test@example.com")
+            self.run_git(repo, "config", "user.name", "Test User")
+            (repo / "file.txt").write_text("content\n")
+            self.run_git(repo, "add", "file.txt")
+            self.run_git(repo, "commit", "-m", "initial")
+
+            with self.assertRaises(server.RequestError):
+                server._action(repo, {"action": "create_branch", "branch": "feature"})
+
+            self.assertEqual(server._status(repo)["branch"], "main")
+
     @staticmethod
     def run_git(repo, *args):
         import subprocess
 
-        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+        return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
 
 
 if __name__ == "__main__":

@@ -3,18 +3,30 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
+import signal
 import subprocess
 import sys
+import tempfile
+import threading
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from typing import Optional
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 
 APP_DIR = Path(__file__).resolve().parent
+CACHE_FILE = Path.home() / ".git-manager" / "repositories.json"
 MAX_REQUEST_SIZE = 1_000_000
 SKIP_DIRS = {".git", ".hg", ".svn"}
+WATCHED_FILES = ("server.py", "index.html", "styles.css", "app.js")
+RESTART_POLL_SECONDS = 0.5
+CACHE_LOCK = threading.Lock()
+CACHE_REFRESH_ACTIONS = {"sync", "switch_branch", "checkout", "create_branch"}
 
 
 class RequestError(Exception):
@@ -112,6 +124,131 @@ def _discover(roots: object) -> dict[str, object]:
     }
 
 
+def _clone_repository(root_value: object, url_value: object) -> dict[str, object]:
+    if not isinstance(root_value, str) or not root_value.strip():
+        raise RequestError("Choose a root folder for the cloned repository.")
+    root = Path(root_value).expanduser().resolve()
+    if not root.is_dir():
+        raise RequestError(f"Clone destination root does not exist: {root}")
+    if not isinstance(url_value, str) or not url_value.strip():
+        raise RequestError("Enter a Git repository URL.")
+
+    url = url_value.strip()
+    if len(url) > 4096 or url.startswith("-") or any(character.isspace() or ord(character) < 32 for character in url):
+        raise RequestError("Enter a valid Git repository URL without whitespace.")
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme in {"http", "https", "ssh", "git"}:
+            if not parsed.hostname or not parsed.path.strip("/"):
+                raise RequestError("The Git URL must include a repository path.")
+            parsed.port
+            repository_path = parsed.path
+        elif parsed.scheme == "file":
+            repository_path = parsed.path
+        elif not parsed.scheme:
+            scp_url = re.fullmatch(r"(?:[^@/:]+@)?([^/:]+):(.+)", url)
+            if not scp_url:
+                raise RequestError("Use an HTTPS, SSH, Git, file, or SCP-style Git URL.")
+            repository_path = scp_url.group(2)
+        else:
+            raise RequestError("Use an HTTPS, SSH, Git, file, or SCP-style Git URL.")
+    except ValueError as exc:
+        raise RequestError("Enter a valid Git repository URL.") from exc
+
+    repository_name = unquote(repository_path.rstrip("/").rsplit("/", 1)[-1])
+    if repository_name.endswith(".git"):
+        repository_name = repository_name[:-4]
+    if (
+        not repository_name
+        or repository_name in {".", ".."}
+        or "/" in repository_name
+        or "\\" in repository_name
+        or any(ord(character) < 32 for character in repository_name)
+    ):
+        raise RequestError("Could not determine a safe clone folder name from that URL.")
+    destination = (root / repository_name).resolve()
+    if destination.parent != root:
+        raise RequestError("Clone destination must stay inside the selected root folder.")
+
+    result = _run_git(root, "clone", "--", url, str(destination), timeout=300)
+    output = (result.stdout + result.stderr).strip().replace(url, "<repository URL>")
+    return {
+        "ok": result.returncode == 0,
+        "command": f"git clone <repository URL> {destination}",
+        "output": output,
+        "returncode": result.returncode,
+    }
+
+
+def _web_repository_url(remote: str) -> Optional[str]:
+    remote = remote.strip()
+    try:
+        parsed = urlsplit(remote)
+    except ValueError:
+        return None
+    if parsed.scheme in {"http", "https", "ssh", "git+ssh"}:
+        try:
+            hostname = parsed.hostname
+            port = parsed.port
+        except ValueError:
+            return None
+        if not hostname:
+            return None
+        netloc = hostname
+        if ":" in hostname and not hostname.startswith("["):
+            netloc = f"[{hostname}]"
+        if parsed.scheme in {"http", "https"} and port is not None:
+            netloc = f"{netloc}:{port}"
+        scheme = parsed.scheme if parsed.scheme in {"http", "https"} else "https"
+        path = parsed.path
+    elif not parsed.scheme:
+        match = re.fullmatch(r"(?:[^@/:]+@)?([^/:]+):(.+)", remote)
+        if not match:
+            return None
+        scheme = "https"
+        netloc, path = match.groups()
+    else:
+        return None
+
+    path = path.rstrip("/")
+    if path.endswith(".git"):
+        path = path[:-4]
+    return urlunsplit((scheme, netloc, path, "", ""))
+
+
+def _remote_names(repo: Path) -> list[str]:
+    result = _run_git(repo, "remote")
+    return result.stdout.splitlines() if result.returncode == 0 else []
+
+
+def _preferred_remote(repo: Path) -> Optional[str]:
+    head = _run_git(repo, "symbolic-ref", "--quiet", "--short", "HEAD")
+    branch_remote = ""
+    if head.returncode == 0:
+        configured_remote = _run_git(repo, "config", "--get", f"branch.{head.stdout.strip()}.remote")
+        if configured_remote.returncode == 0:
+            branch_remote = configured_remote.stdout.strip()
+    remote_names = _remote_names(repo)
+    if branch_remote in remote_names:
+        return branch_remote
+    if "origin" in remote_names:
+        return "origin"
+    return remote_names[0] if remote_names else None
+
+
+def _remote_web_url(repo: Path) -> Optional[str]:
+    remote_names = _remote_names(repo)
+    preferred_remote = _preferred_remote(repo)
+    candidates = [preferred_remote, *remote_names]
+    for remote_name in dict.fromkeys(name for name in candidates if name):
+        remote = _run_git(repo, "remote", "get-url", remote_name)
+        if remote.returncode == 0:
+            web_url = _web_repository_url(remote.stdout)
+            if web_url:
+                return web_url
+    return None
+
+
 def _status(repo: Path) -> dict[str, object]:
     result = _run_git(repo, "status", "--porcelain=v1", "-z", "--branch")
     if result.returncode:
@@ -139,13 +276,140 @@ def _status(repo: Path) -> dict[str, object]:
         if "R" in code or "C" in code:
             index += 1
 
-    branch = header.removeprefix("## ").split("...", 1)[0].split(" [", 1)[0]
+    current_branch = _run_git(repo, "branch", "--show-current")
+    branch = current_branch.stdout.strip() if current_branch.returncode == 0 else ""
+    if not branch:
+        branch = header.removeprefix("## ").split("...", 1)[0].split(" [", 1)[0]
+        if branch.startswith("No commits yet on "):
+            branch = branch.removeprefix("No commits yet on ")
+        elif branch == "HEAD (no branch)":
+            branch = "HEAD detached"
     return {
         "branch": branch or "HEAD detached",
         "summary": header.removeprefix("## "),
+        "remote_url": _remote_web_url(repo),
         "files": files,
         "clean": not files,
     }
+
+
+def _load_cache() -> dict[str, object]:
+    try:
+        contents = CACHE_FILE.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {"roots": [], "repositories": []}
+    except (OSError, UnicodeDecodeError) as exc:
+        raise RequestError(f"Could not read repository cache: {exc}", 500) from exc
+
+    try:
+        cache = json.loads(contents)
+    except json.JSONDecodeError as exc:
+        raise RequestError(f"Repository cache is invalid JSON: {exc}", 500) from exc
+    if not isinstance(cache, dict) or cache.get("version") != 1:
+        raise RequestError("Repository cache has an unsupported format.", 500)
+
+    roots = cache.get("roots")
+    repositories = cache.get("repositories")
+    if not isinstance(roots, list) or not all(isinstance(root, str) for root in roots):
+        raise RequestError("Repository cache has invalid root folders.", 500)
+    if not isinstance(repositories, list):
+        raise RequestError("Repository cache has an invalid repository list.", 500)
+
+    normalized: list[dict[str, object]] = []
+    for item in repositories:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("path"), str)
+            or not isinstance(item.get("name"), str)
+            or not isinstance(item.get("branch"), str)
+        ):
+            raise RequestError("Repository cache contains an invalid entry.", 500)
+        remote_url = item.get("remote_url")
+        normalized.append(
+            {
+                "path": item["path"],
+                "name": item["name"],
+                "branch": item["branch"],
+                "remote_url": _web_repository_url(remote_url) if isinstance(remote_url, str) else None,
+            }
+        )
+    return {"roots": roots, "repositories": normalized}
+
+
+def _save_cache(roots: list[str], repositories: list[dict[str, object]]) -> None:
+    payload = {
+        "version": 1,
+        "roots": roots,
+        "repositories": [
+            {
+                "path": item["path"],
+                "name": item["name"],
+                "branch": item.get("branch", ""),
+                "remote_url": item.get("remote_url"),
+            }
+            for item in repositories
+        ],
+    }
+    CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path: Optional[Path] = None
+    try:
+        with CACHE_LOCK:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=CACHE_FILE.parent,
+                prefix=".repositories-",
+                suffix=".tmp",
+                delete=False,
+            ) as cache_file:
+                temporary_path = Path(cache_file.name)
+                json.dump(payload, cache_file, indent=2)
+                cache_file.write("\n")
+                cache_file.flush()
+                os.fsync(cache_file.fileno())
+            os.replace(temporary_path, CACHE_FILE)
+    finally:
+        if temporary_path is not None and temporary_path.exists():
+            temporary_path.unlink()
+
+
+def _sync_cache(roots: object) -> dict[str, object]:
+    if roots is None:
+        roots = _load_cache()["roots"]
+    scan = _discover(roots)
+    repositories: list[dict[str, object]] = []
+    errors = list(scan["errors"])
+    for discovered in scan["repositories"]:
+        entry: dict[str, object] = {
+            "path": discovered["path"],
+            "name": discovered["name"],
+            "branch": "",
+            "remote_url": None,
+        }
+        try:
+            status = _status(Path(discovered["path"]))
+        except RequestError as exc:
+            errors.append(f"{discovered['path']}: {exc}")
+            entry["status_error"] = str(exc)
+        else:
+            entry["branch"] = status["branch"]
+            entry["remote_url"] = status["remote_url"]
+            entry["status"] = status
+        repositories.append(entry)
+
+    _save_cache(scan["roots"], repositories)
+    return {"roots": scan["roots"], "repositories": repositories, "errors": errors}
+
+
+def _code_version() -> str:
+    digest = hashlib.sha256()
+    for name in WATCHED_FILES:
+        digest.update(name.encode("utf-8"))
+        digest.update((APP_DIR / name).read_bytes())
+    return digest.hexdigest()
+
+
+APP_VERSION = _code_version()
 
 
 def _compare(repo: Path, raw_path: object) -> dict[str, object]:
@@ -182,6 +446,30 @@ def _compare(repo: Path, raw_path: object) -> dict[str, object]:
     return {"path": path, "diff": "\n".join(sections) or "No text diff available (the file may be binary)."}
 
 
+def _validate_branch_name(repo: Path, value: object) -> str:
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        raise RequestError("Enter a branch name.")
+    branch = value.strip()
+    if branch.startswith("-") or branch.startswith("@{"):
+        raise RequestError("That branch name is not valid.")
+    result = _run_git(repo, "check-ref-format", "--branch", branch)
+    if result.returncode:
+        raise RequestError(f"Invalid branch name: {branch}")
+    return branch
+
+
+def _validate_checkout_ref(repo: Path, value: object) -> str:
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        raise RequestError("Enter a branch, tag, or commit to check out.")
+    reference = value.strip()
+    if reference.startswith("-") or any(character.isspace() for character in reference):
+        raise RequestError("That checkout reference is not valid.")
+    result = _run_git(repo, "rev-parse", "--verify", "--quiet", f"{reference}^{{commit}}")
+    if result.returncode:
+        raise RequestError(f"Branch, tag, or commit not found: {reference}")
+    return reference
+
+
 def _action(repo: Path, body: dict[str, object]) -> dict[str, object]:
     action = body.get("action")
     path_value = body.get("path")
@@ -202,6 +490,26 @@ def _action(repo: Path, body: dict[str, object]) -> dict[str, object]:
         pull["command"] = "git fetch --prune\n git pull --ff-only"
         pull["output"] = "\n".join(part for part in (str(fetch["output"]), str(pull["output"])) if part)
         return pull
+    elif action == "switch_branch":
+        branch = _validate_branch_name(repo, body.get("branch"))
+        result = _git_result(repo, "switch", branch)
+    elif action == "checkout":
+        reference = _validate_checkout_ref(repo, body.get("ref"))
+        result = _git_result(repo, "checkout", reference)
+    elif action == "create_branch":
+        branch = _validate_branch_name(repo, body.get("branch"))
+        remote = _preferred_remote(repo)
+        if not remote:
+            raise RequestError("Configure a Git remote before creating and pushing a branch.")
+        switched = _git_result(repo, "switch", "-c", branch)
+        if not switched["ok"]:
+            return switched
+        pushed = _git_result(repo, "push", "--set-upstream", remote, branch)
+        pushed["command"] = f"git switch -c {branch}\ngit push --set-upstream {remote} {branch}"
+        pushed["output"] = "\n".join(
+            part for part in (str(switched["output"]), str(pushed["output"])) if part
+        )
+        return pushed
     elif action == "push":
         result = _git_result(repo, "push")
     elif action == "stash":
@@ -247,8 +555,25 @@ class GitManagerHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path in {"/api/cache", "/api/version"}:
+            try:
+                self._check_local_request()
+                if path == "/api/cache":
+                    self._json(_load_cache())
+                else:
+                    self._json({"version": APP_VERSION})
+            except RequestError as exc:
+                self._json({"error": str(exc)}, exc.status)
+            except OSError as exc:
+                self._json({"error": f"Could not read application state: {exc}"}, 500)
+            return
         if path not in {"/", "/index.html", "/styles.css", "/app.js"}:
             self.send_error(404, "Not found")
+            return
+        try:
+            self._check_local_request()
+        except RequestError as exc:
+            self.send_error(exc.status, str(exc))
             return
         self.path = path
         super().do_GET()
@@ -256,6 +581,7 @@ class GitManagerHandler(SimpleHTTPRequestHandler):
     def end_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
         super().end_headers()
 
@@ -294,11 +620,41 @@ class GitManagerHandler(SimpleHTTPRequestHandler):
                 raise RequestError("Expected a JSON object.")
 
             if self.path == "/api/scan":
-                response = _discover(body.get("roots"))
+                response = _sync_cache(body.get("roots"))
+            elif self.path == "/api/clone":
+                response = _clone_repository(body.get("root"), body.get("url"))
+                if response["ok"]:
+                    try:
+                        cache = _sync_cache(body.get("roots"))
+                    except (RequestError, OSError) as exc:
+                        response["cache_error"] = str(exc)
+                    else:
+                        response["cache_repositories"] = cache["repositories"]
+                        response["cache_errors"] = cache["errors"]
             elif self.path == "/api/status":
                 response = _status(_repo_path(body.get("repo")))
             elif self.path == "/api/action":
-                response = _action(_repo_path(body.get("repo")), body)
+                repo = _repo_path(body.get("repo"))
+                action = body.get("action")
+                if action in CACHE_REFRESH_ACTIONS:
+                    try:
+                        response = _action(repo, body)
+                    except subprocess.TimeoutExpired:
+                        response = {
+                            "ok": False,
+                            "command": f"git {action}",
+                            "output": "Git operation timed out; refresh repository status to check for partial changes.",
+                            "returncode": -1,
+                        }
+                    try:
+                        cache = _sync_cache(body.get("roots"))
+                    except (RequestError, OSError) as exc:
+                        response["cache_error"] = str(exc)
+                    else:
+                        response["cache_repositories"] = cache["repositories"]
+                        response["cache_errors"] = cache["errors"]
+                else:
+                    response = _action(repo, body)
             elif self.path == "/api/compare":
                 repo = _repo_path(body.get("repo"))
                 response = _compare(repo, body.get("path"))
@@ -349,8 +705,14 @@ class GitManagerHandler(SimpleHTTPRequestHandler):
         sys.stderr.write("%s - %s\n" % (self.address_string(), format % args))
 
 
-def main() -> None:
+def _serve() -> None:
     server = ThreadingHTTPServer(("127.0.0.1", 8765), GitManagerHandler)
+    server.daemon_threads = False
+    server.block_on_close = True
+    signal.signal(
+        signal.SIGTERM,
+        lambda _signum, _frame: threading.Thread(target=server.shutdown, daemon=True).start(),
+    )
     print("Git Manager is running at http://127.0.0.1:8765")
     try:
         server.serve_forever()
@@ -358,6 +720,91 @@ def main() -> None:
         print("\nStopping Git Manager.")
     finally:
         server.server_close()
+
+
+def _stop_worker(worker: subprocess.Popen[bytes]) -> None:
+    if worker.poll() is not None:
+        return
+    worker.terminate()
+    try:
+        worker.wait(timeout=125)
+    except subprocess.TimeoutExpired:
+        worker.kill()
+        worker.wait()
+
+
+def _preflight_update(script: str) -> Optional[str]:
+    try:
+        result = subprocess.run(
+            [sys.executable, script, "--check"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return str(exc)
+    if result.returncode:
+        return result.stderr.strip() or f"preflight exited with code {result.returncode}"
+    return None
+
+
+def _supervise() -> None:
+    script = str(Path(__file__).resolve())
+    stop_requested = threading.Event()
+    signal.signal(signal.SIGTERM, lambda _signum, _frame: stop_requested.set())
+    print("Watching application files for safe automatic updates.", flush=True)
+    while True:
+        if stop_requested.is_set():
+            return
+        version = _code_version()
+        worker = subprocess.Popen([sys.executable, script, "--serve"])
+        try:
+            while worker.poll() is None:
+                if stop_requested.is_set():
+                    _stop_worker(worker)
+                    return
+                time.sleep(RESTART_POLL_SECONDS)
+                observed = _code_version()
+                if observed == version:
+                    continue
+                time.sleep(RESTART_POLL_SECONDS)
+                if _code_version() != observed:
+                    version = _code_version()
+                    continue
+                if stop_requested.is_set():
+                    _stop_worker(worker)
+                    return
+                preflight_error = _preflight_update(script)
+                if preflight_error:
+                    print(f"Update preflight failed; keeping the current app running: {preflight_error}", flush=True)
+                    version = observed
+                    continue
+                print("Application files changed; restarting safely.", flush=True)
+                _stop_worker(worker)
+                os.execv(sys.executable, [sys.executable, script])
+
+            if _code_version() != version:
+                os.execv(sys.executable, [sys.executable, script])
+            if worker.returncode == 0:
+                return
+            print(f"Application server exited with code {worker.returncode}; restarting.", flush=True)
+            time.sleep(1)
+        except KeyboardInterrupt:
+            _stop_worker(worker)
+            print("\nStopping Git Manager supervisor.")
+            return
+
+
+def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "--serve":
+        _serve()
+    elif len(sys.argv) > 1 and sys.argv[1] == "--check":
+        return
+    else:
+        _supervise()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 const ROOTS_KEY = "git-manager.roots";
+const CACHE_REFRESH_ACTIONS = new Set(["sync", "switch_branch", "checkout", "create_branch"]);
 const state = {
   roots: loadRoots(),
   repositories: [],
@@ -6,7 +7,10 @@ const state = {
   statuses: new Map(),
   mode: "output",
   busy: false,
+  cloneRoot: "",
 };
+let appVersion = "";
+let versionPollFailures = 0;
 
 const $ = (selector) => document.querySelector(selector);
 const repositoryList = $("#repository-list");
@@ -50,15 +54,37 @@ async function api(endpoint, data) {
   return result;
 }
 
+async function apiGet(endpoint) {
+  const response = await fetch(`/api/${endpoint}`, { cache: "no-store" });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
+  return result;
+}
+
 function selectedRepository() {
   return state.repositories.find((repo) => repo.path === state.selected);
+}
+
+function applyRepositorySnapshot(repositories) {
+  const previousSelection = state.selected;
+  state.statuses = new Map();
+  state.repositories = repositories.map((repo) => {
+    const { status, ...entry } = repo;
+    if (status) state.statuses.set(repo.path, status);
+    return entry;
+  });
+  state.selected = state.repositories.some((repo) => repo.path === previousSelection)
+    ? previousSelection
+    : (state.repositories[0]?.path || "");
+  renderRepositories();
 }
 
 function renderRoots() {
   $("#root-list").innerHTML = state.roots.map((root, index) => `
     <div class="root-chip">
       <span title="${escapeHtml(root)}">${escapeHtml(root)}</span>
-      <button type="button" aria-label="Remove ${escapeHtml(root)}" data-remove-root="${index}">×</button>
+      <button class="root-clone-button" type="button" aria-label="Clone repository into ${escapeHtml(root)}" data-clone-root="${index}">Clone here</button>
+      <button class="root-remove-button" type="button" aria-label="Remove ${escapeHtml(root)}" data-remove-root="${index}">×</button>
     </div>`).join("");
 }
 
@@ -90,10 +116,17 @@ function renderSelectedRepository() {
   $("#repo-parent").textContent = "REPOSITORY";
   $("#repo-path").textContent = repo.path;
   const status = state.statuses.get(repo.path);
-  $("#repo-branch").textContent = status?.branch || "—";
+  const branch = $("#repo-branch");
+  const branchName = status?.branch || repo.branch;
+  branch.textContent = branchName ? `[${branchName}]` : "";
+  branch.hidden = !branchName;
+  const openRemote = $("#open-remote");
+  const remoteUrl = status?.remote_url || repo.remote_url;
+  openRemote.disabled = !remoteUrl;
+  openRemote.title = remoteUrl || "No web-compatible remote is configured.";
   const label = $("#repo-status-label");
   if (!status) {
-    label.textContent = "Not refreshed";
+    label.textContent = repo.branch ? "Cached · refresh for status" : "Not refreshed";
     label.className = "status-label";
   } else {
     label.textContent = status.clean ? "Working tree clean" : `${status.files.length} changed file${status.files.length === 1 ? "" : "s"}`;
@@ -150,7 +183,7 @@ function appendConsole(command, output = "", failed = false) {
 
 function setBusy(isBusy) {
   state.busy = isBusy;
-  document.querySelectorAll(".action-button, .file-action, #terminal-form button, #scan-button, #welcome-scan, #changes-refresh").forEach((button) => {
+  document.querySelectorAll(".action-button, .file-action, #terminal-form button, #scan-button, #welcome-scan, #changes-refresh, .root-clone-button, [data-remove-root], #clone-submit").forEach((button) => {
     button.disabled = isBusy;
   });
 }
@@ -164,29 +197,31 @@ async function refreshRepository(path = state.selected) {
   return status;
 }
 
-async function scanAll() {
-  if (!state.roots.length) {
-    showToast("Add at least one root folder first.", true);
-    $("#root-input").focus();
-    return;
+async function loadCachedRepositories() {
+  try {
+    const cache = await apiGet("cache");
+    if (!state.roots.length && cache.roots.length) {
+      state.roots = cache.roots;
+      saveRoots();
+      renderRoots();
+    }
+    applyRepositorySnapshot(cache.repositories);
+    const results = await Promise.allSettled(
+      state.repositories.map((repo) => refreshRepository(repo.path)),
+    );
+    const failed = results.filter((result) => result.status === "rejected").length;
+    if (failed) showToast(`${failed} cached repository status check${failed === 1 ? "" : "s"} failed.`, true);
+  } catch (error) {
+    showToast(error.message, true);
   }
+}
+
+async function scanAll() {
   setBusy(true);
   try {
     const result = await api("scan", { roots: state.roots });
-    const previousSelection = state.selected;
-    state.repositories = result.repositories;
-    state.selected = state.repositories.some((repo) => repo.path === previousSelection)
-      ? previousSelection
-      : (state.repositories[0]?.path || "");
-    state.statuses.clear();
-    renderRepositories();
-    const statuses = await Promise.allSettled(state.repositories.map(async (repo) => {
-      state.statuses.set(repo.path, await api("status", { repo: repo.path }));
-    }));
-    const failed = statuses.filter((item) => item.status === "rejected").length;
-    renderRepositories();
+    applyRepositorySnapshot(result.repositories);
     if (result.errors.length) showToast(`${result.repositories.length} repositories found; ${result.errors.join(" ")}`, true);
-    else if (failed) showToast(`${result.repositories.length} repositories found; ${failed} status checks failed.`, true);
     else showToast(`${result.repositories.length} repositories found.`);
     if (state.selected) appendConsole("Scan all root folders", `${result.repositories.length} repository${result.repositories.length === 1 ? "" : "ies"} found.`);
   } catch (error) {
@@ -201,6 +236,21 @@ async function runAction(action, extra = {}) {
   if (!repo) return;
   let message = "";
   let confirmed = false;
+  if (action === "switch_branch") {
+    const branch = window.prompt("Branch to switch to:");
+    if (branch === null) return;
+    extra = { ...extra, branch };
+  }
+  if (action === "checkout") {
+    const ref = window.prompt("Branch, tag, or commit to check out:");
+    if (ref === null) return;
+    extra = { ...extra, ref };
+  }
+  if (action === "create_branch") {
+    const branch = window.prompt("Name for the new branch:");
+    if (branch === null) return;
+    extra = { ...extra, branch };
+  }
   if (action === "commit") {
     message = window.prompt("Commit message:");
     if (message === null) return;
@@ -223,6 +273,8 @@ async function runAction(action, extra = {}) {
   }
   const commandNames = {
     sync: "git fetch --prune && git pull --ff-only", stage_all: "git add -A",
+    switch_branch: `git switch ${extra.branch}`, checkout: `git checkout ${extra.ref}`,
+    create_branch: `git switch -c ${extra.branch} && git push --set-upstream <remote> ${extra.branch}`,
     unstage_all: "git reset -- .", commit: `git commit -m "${message}"`,
     refresh: "git status", stash: "git stash push -u", stash_apply: "git stash apply",
     stash_pop: "git stash pop", discard: "git reset --hard HEAD && git clean -fd",
@@ -239,10 +291,20 @@ async function runAction(action, extra = {}) {
       appendConsole(commandNames.refresh, output);
       return;
     }
-    const result = await api("action", { repo: repo.path, action, message, confirmed, ...extra });
+    const result = await api("action", {
+      repo: repo.path, action, message, confirmed, ...extra,
+      ...(CACHE_REFRESH_ACTIONS.has(action) ? { roots: state.roots } : {}),
+    });
     appendConsole(result.command || commandNames[action] || action, result.output, !result.ok);
     if (!result.ok) showToast(`Command failed (exit ${result.returncode}).`, true);
-    await refreshRepository(repo.path);
+    if (CACHE_REFRESH_ACTIONS.has(action)) {
+      if (result.cache_repositories) applyRepositorySnapshot(result.cache_repositories);
+      if (result.cache_error) showToast(`Repository cache update failed: ${result.cache_error}`, true);
+      else if (result.cache_errors?.length) showToast(result.cache_errors.join(" "), true);
+      if (!result.cache_repositories) await refreshRepository(repo.path);
+    } else {
+      await refreshRepository(repo.path);
+    }
   } catch (error) {
     appendConsole(commandNames[action] || action, error.message, true);
     showToast(error.message, true);
@@ -296,11 +358,48 @@ $("#root-form").addEventListener("submit", (event) => {
 });
 
 $("#root-list").addEventListener("click", (event) => {
+  const cloneButton = event.target.closest("[data-clone-root]");
+  if (cloneButton) {
+    const root = state.roots[Number(cloneButton.dataset.cloneRoot)];
+    if (!root) return;
+    state.cloneRoot = root;
+    $("#clone-destination").textContent = `The repository will be cloned into ${root}`;
+    $("#clone-url").value = "";
+    $("#clone-dialog").showModal();
+    $("#clone-url").focus();
+    return;
+  }
   const button = event.target.closest("[data-remove-root]");
   if (!button) return;
   state.roots.splice(Number(button.dataset.removeRoot), 1);
   saveRoots();
   renderRoots();
+});
+
+$("#clone-cancel").addEventListener("click", () => $("#clone-dialog").close());
+$("#clone-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const url = $("#clone-url").value.trim();
+  if (!state.cloneRoot || !url) {
+    showToast("Choose a root folder and enter a Git URL.", true);
+    return;
+  }
+  setBusy(true);
+  try {
+    const result = await api("clone", { root: state.cloneRoot, url, roots: state.roots });
+    appendConsole(result.command || "git clone", result.output, !result.ok);
+    if (result.cache_repositories) applyRepositorySnapshot(result.cache_repositories);
+    if (result.cache_error) showToast(`Repository cloned, but cache update failed: ${result.cache_error}`, true);
+    else if (result.cache_errors?.length) showToast(result.cache_errors.join(" "), true);
+    else if (result.ok) showToast("Repository cloned.");
+    if (!result.ok) showToast(`Clone failed (exit ${result.returncode}).`, true);
+    if (result.ok) $("#clone-dialog").close();
+  } catch (error) {
+    appendConsole("git clone", error.message, true);
+    showToast(error.message, true);
+  } finally {
+    setBusy(false);
+  }
 });
 
 $("#scan-button").addEventListener("click", scanAll);
@@ -323,6 +422,10 @@ document.querySelector(".action-grid").addEventListener("click", (event) => {
   if (button && !button.disabled) runAction(button.dataset.action);
 });
 $("#changes-refresh").addEventListener("click", () => runAction("refresh"));
+$("#open-remote").addEventListener("click", () => {
+  const remoteUrl = state.statuses.get(state.selected)?.remote_url || selectedRepository()?.remote_url;
+  if (remoteUrl) window.open(remoteUrl, "_blank", "noopener,noreferrer");
+});
 $("#changes-list").addEventListener("click", (event) => {
   const button = event.target.closest("[data-file-action]");
   if (!button || button.disabled) return;
@@ -358,3 +461,26 @@ $("#terminal-form").addEventListener("submit", async (event) => {
 
 renderRoots();
 renderRepositories();
+loadCachedRepositories();
+
+async function checkApplicationVersion() {
+  try {
+    const result = await apiGet("version");
+    if (typeof result.version !== "string") throw new Error("Invalid application version response.");
+    versionPollFailures = 0;
+    if (!appVersion) {
+      appVersion = result.version;
+      return;
+    }
+    if (result.version !== appVersion) {
+      showToast("Application updated. Reloading…");
+      window.location.reload();
+    }
+  } catch (error) {
+    versionPollFailures += 1;
+    if (versionPollFailures === 1) showToast(`Reconnecting to Git Manager: ${error.message}`, true);
+  }
+}
+
+checkApplicationVersion();
+setInterval(checkApplicationVersion, 2500);

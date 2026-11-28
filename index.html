@@ -58,6 +58,19 @@
           <div id="root-list" class="root-list" aria-live="polite"></div>
         </section>
 
+        <dialog class="clone-dialog" id="clone-dialog" aria-labelledby="clone-title">
+          <form class="clone-form" id="clone-form">
+            <h2 id="clone-title">Clone repository</h2>
+            <p id="clone-destination"></p>
+            <label for="clone-url">Git repository URL</label>
+            <input id="clone-url" type="text" placeholder="https://github.com/owner/repository.git" autocomplete="off" spellcheck="false" required>
+            <div class="clone-form-actions">
+              <button class="button button-secondary" id="clone-cancel" type="button">Cancel</button>
+              <button class="button button-primary" id="clone-submit" type="submit">Clone</button>
+            </div>
+          </form>
+        </dialog>
+
         <section class="workspace" id="workspace">
           <div class="welcome-card panel" id="welcome">
             <div class="welcome-icon" aria-hidden="true">⌘</div>
@@ -72,13 +85,18 @@
                 <div class="repo-icon" aria-hidden="true">⑂</div>
                 <div class="repo-title-text">
                   <div class="eyebrow" id="repo-parent"></div>
-                  <h2 id="repo-name">Select a repository</h2>
+                  <h2 class="repo-name-line">
+                    <span id="repo-name">Select a repository</span>
+                    <span class="repo-branch" id="repo-branch" hidden></span>
+                  </h2>
                   <div class="repo-path" id="repo-path"></div>
                 </div>
               </div>
               <div class="repo-meta">
-                <span class="branch-pill"><span aria-hidden="true">⑂</span><span id="repo-branch">—</span></span>
                 <span class="status-label" id="repo-status-label">Not refreshed</span>
+                <button class="button button-secondary open-remote" id="open-remote" type="button" disabled>
+                  Open remote <span aria-hidden="true">↗</span>
+                </button>
               </div>
             </div>
 
@@ -91,6 +109,9 @@
               </div>
               <div class="action-grid">
                 <button class="action-button" data-action="sync" type="button"><span>⇅</span> Sync</button>
+                <button class="action-button" data-action="switch_branch" type="button"><span>⑂</span> Switch branch</button>
+                <button class="action-button" data-action="checkout" type="button"><span>↙</span> Checkout</button>
+                <button class="action-button" data-action="create_branch" type="button"><span>＋</span> New branch &amp; push</button>
                 <button class="action-button" data-action="stage_all" type="button"><span>＋</span> Stage all</button>
                 <button class="action-button" data-action="unstage_all" type="button"><span>−</span> Unstage all</button>
                 <button class="action-button" data-action="commit" type="button"><span>✓</span> Commit</button>
