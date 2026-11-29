@@ -19,7 +19,7 @@ From this directory:
 python3 server.py
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Add one or more root-folder paths and choose **Scan all**. The app searches each folder recursively for repositories.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). In **Folders**, add one or more root-folder paths, create subfolders with **New folder**, browse immediate subfolders, and open each one in VS Code. In **Repositories**, choose **Scan all** to search those same roots recursively for Git repositories.
 
 Use **Clone here** next to any configured root to clone a repository into that folder. HTTPS, SSH, Git, file, and SCP-style URLs are supported; after a successful clone the repository list and cache refresh automatically.
 

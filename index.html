@@ -40,22 +40,38 @@
             <span class="button-icon" aria-hidden="true">↻</span>
             Scan all
           </button>
+          <button class="button button-primary" id="scan-folders" type="button" hidden>
+            <span class="button-icon" aria-hidden="true">↻</span>
+            Scan folders
+          </button>
         </header>
 
-        <section class="roots-panel panel">
-          <div class="panel-heading">
-            <div>
-              <h2>Root folders</h2>
-              <p>Add one or more folders. Scanning finds Git repositories inside them.</p>
+        <nav class="tabs" role="tablist" aria-label="Workspace views">
+          <button class="tab-button" id="repositories-tab" type="button" role="tab" aria-selected="true" aria-controls="repositories-panel" data-tab="repositories">Repositories</button>
+          <button class="tab-button" id="folders-tab" type="button" role="tab" aria-selected="false" aria-controls="folders-panel" data-tab="folders">Folders</button>
+        </nav>
+
+        <section class="tab-panel" id="folders-panel" role="tabpanel" aria-labelledby="folders-tab" hidden>
+          <section class="roots-panel panel">
+            <div class="panel-heading">
+              <div>
+                <h2>Root folders</h2>
+                <p>Add roots or create a subfolder in any root, then browse immediate subfolders and open them in VS Code.</p>
+              </div>
+              <label class="hidden-folder-filter">
+                <input id="show-hidden-folders" type="checkbox">
+                Show hidden folders
+              </label>
             </div>
-          </div>
-          <form id="root-form" class="root-form">
-            <label class="sr-only" for="root-input">Folder path</label>
-            <span class="path-prefix" aria-hidden="true">⌁</span>
-            <input id="root-input" type="text" placeholder="/Users/you/Projects" autocomplete="off">
-            <button class="button button-secondary" type="submit">Add folder</button>
-          </form>
-          <div id="root-list" class="root-list" aria-live="polite"></div>
+            <form id="root-form" class="root-form">
+              <label class="sr-only" for="root-input">Folder path</label>
+              <span class="path-prefix" aria-hidden="true">⌁</span>
+              <input id="root-input" type="text" placeholder="/Users/you/Projects" autocomplete="off">
+              <button class="button button-secondary" type="submit">Add folder</button>
+            </form>
+            <div id="root-list" class="root-list" aria-live="polite"></div>
+          </section>
+          <div id="folder-groups" class="folder-groups" aria-live="polite"></div>
         </section>
 
         <dialog class="clone-dialog" id="clone-dialog" aria-labelledby="clone-title">
@@ -84,11 +100,12 @@
           </form>
         </dialog>
 
+        <section class="tab-panel" id="repositories-panel" role="tabpanel" aria-labelledby="repositories-tab">
         <section class="workspace" id="workspace">
           <div class="welcome-card panel" id="welcome">
             <div class="welcome-icon" aria-hidden="true">⌘</div>
             <h2>Your repositories, in one place.</h2>
-            <p>Add a root folder above, then scan to discover repositories and manage their changes.</p>
+            <p>Add a root folder in the Folders tab, then scan to discover repositories and manage their changes.</p>
             <button class="button button-primary" id="welcome-scan" type="button">Scan all folders</button>
           </div>
 
@@ -179,6 +196,7 @@
               <div class="terminal-note" id="terminal-note" hidden>Runs a shell command from the repository root. Interactive prompts and full-screen terminal apps are not supported.</div>
             </section>
           </div>
+        </section>
         </section>
         <div class="toast" id="toast" role="status" aria-live="polite"></div>
       </main>

@@ -172,6 +172,35 @@ def _repo_path(value: object) -> Path:
     return Path(result.stdout.strip()).resolve()
 
 
+def _folder_path(value: object) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise RequestError("A folder path is required.")
+    folder = Path(value).expanduser().resolve()
+    if not folder.is_dir():
+        raise RequestError(f"Folder does not exist: {folder}")
+    return folder
+
+
+def _create_subfolder(root_value: object, name_value: object) -> dict[str, str]:
+    root = _folder_path(root_value)
+    if not isinstance(name_value, str) or not name_value.strip():
+        raise RequestError("A folder name is required.")
+    name = name_value.strip()
+    if (
+        name in {".", ".."}
+        or "/" in name
+        or "\\" in name
+        or any(ord(character) < 32 or ord(character) == 127 for character in name)
+    ):
+        raise RequestError("Folder name must be a single valid folder name.")
+    destination = root / name
+    try:
+        destination.mkdir()
+    except FileExistsError as exc:
+        raise RequestError(f"A file or folder named '{name}' already exists in {root}.") from exc
+    return {"path": str(destination.resolve()), "name": name}
+
+
 def _git_result(repo: Path, *args: str, timeout: int = 120) -> dict[str, object]:
     result = _run_git(repo, *args, timeout=timeout)
     return {
@@ -231,6 +260,41 @@ def _discover(roots: object) -> dict[str, object]:
         "repositories": sorted(repositories.values(), key=lambda item: item["path"].casefold()),
         "errors": errors,
     }
+
+
+def _scan_subfolders(roots: object) -> dict[str, object]:
+    if not isinstance(roots, list):
+        raise RequestError("Roots must be a list of folder paths.")
+    folder_groups: list[dict[str, object]] = []
+    errors: list[str] = []
+    seen_roots: set[str] = set()
+
+    for raw_root in roots:
+        if not isinstance(raw_root, str) or not raw_root.strip():
+            continue
+        root = Path(raw_root).expanduser().resolve()
+        root_path = str(root)
+        if root_path in seen_roots:
+            continue
+        seen_roots.add(root_path)
+        if not root.is_dir():
+            errors.append(f"Folder not found: {root}")
+            continue
+        try:
+            subfolders = sorted(
+                (child for child in root.iterdir() if child.is_dir()),
+                key=lambda child: child.name.casefold(),
+            )
+        except OSError as exc:
+            errors.append(f"Could not scan {root}: {exc}")
+            continue
+        folder_groups.append({
+            "path": root_path,
+            "name": root.name or root_path,
+            "folders": [{"path": str(child.resolve()), "name": child.name} for child in subfolders],
+        })
+
+    return {"roots": folder_groups, "errors": errors}
 
 
 def _clone_repository(root_value: object, url_value: object) -> dict[str, object]:
@@ -800,6 +864,12 @@ class GitManagerHandler(SimpleHTTPRequestHandler):
 
             if self.path == "/api/scan":
                 response = _sync_cache(body.get("roots"))
+            elif self.path == "/api/folders":
+                response = _scan_subfolders(body.get("roots"))
+            elif self.path == "/api/open-folder":
+                response = _open_in_vscode(_folder_path(body.get("folder")))
+            elif self.path == "/api/mkdir":
+                response = _create_subfolder(body.get("root"), body.get("name"))
             elif self.path == "/api/clone":
                 response = _clone_repository(body.get("root"), body.get("url"))
                 if response["ok"]:

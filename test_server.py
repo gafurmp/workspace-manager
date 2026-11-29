@@ -49,6 +49,55 @@ class GitManagerTests(unittest.TestCase):
 
             self.assertEqual([item["path"] for item in result["repositories"]], [str(repo.resolve())])
 
+    def test_scan_subfolders_only_returns_immediate_directories(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            first_level = root / "project"
+            hidden_folder = root / ".settings"
+            nested = first_level / "nested"
+            nested.mkdir(parents=True)
+            hidden_folder.mkdir()
+            (root / "notes.txt").write_text("not a folder")
+
+            result = server._scan_subfolders([str(root), str(root)])
+
+            self.assertEqual(
+                result["roots"],
+                [{
+                    "path": str(root.resolve()),
+                    "name": root.name,
+                    "folders": [
+                        {"path": str(hidden_folder.resolve()), "name": ".settings"},
+                        {"path": str(first_level.resolve()), "name": "project"},
+                    ],
+                }],
+            )
+            self.assertEqual(result["errors"], [])
+
+    def test_folder_path_requires_an_existing_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            file_path = Path(temporary) / "file.txt"
+            file_path.write_text("content")
+
+            with self.assertRaises(server.RequestError):
+                server._folder_path(str(file_path))
+            with self.assertRaises(server.RequestError):
+                server._folder_path(str(Path(temporary) / "missing"))
+
+    def test_create_subfolder_makes_a_direct_child_and_rejects_unsafe_names(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+
+            result = server._create_subfolder(str(root), "new project")
+
+            self.assertEqual(result, {"path": str(root / "new project"), "name": "new project"})
+            self.assertTrue((root / "new project").is_dir())
+            with self.assertRaises(server.RequestError):
+                server._create_subfolder(str(root), "new project")
+            with self.assertRaises(server.RequestError):
+                server._create_subfolder(str(root), "../outside")
+            self.assertFalse((root.parent / "outside").exists())
+
     def test_clone_repository_clones_into_selected_root(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

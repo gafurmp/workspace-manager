@@ -4,6 +4,8 @@ const CACHE_REFRESH_ACTIONS = new Set(["sync", "switch_branch", "checkout", "cre
 const state = {
   roots: loadRoots(),
   repositories: [],
+  folderGroups: [],
+  showHiddenFolders: false,
   selected: "",
   statuses: new Map(),
   mode: "output",
@@ -127,9 +129,51 @@ function renderRoots() {
   $("#root-list").innerHTML = state.roots.map((root, index) => `
     <div class="root-chip">
       <span title="${escapeHtml(root)}">${escapeHtml(root)}</span>
+      <button class="root-mkdir-button" type="button" aria-label="Create a subfolder in ${escapeHtml(root)}" data-mkdir-root="${index}">New folder</button>
       <button class="root-clone-button" type="button" aria-label="Clone repository into ${escapeHtml(root)}" data-clone-root="${index}">Clone here</button>
       <button class="root-remove-button" type="button" aria-label="Remove ${escapeHtml(root)}" data-remove-root="${index}">×</button>
     </div>`).join("");
+}
+
+function renderFolderGroups() {
+  const container = $("#folder-groups");
+  if (!state.roots.length) {
+    container.innerHTML = '<div class="folder-empty">Add a root folder above to see its immediate subfolders.</div>';
+    return;
+  }
+  if (!state.folderGroups.length) {
+    container.innerHTML = '<div class="folder-empty">No subfolders found in the configured root folders.</div>';
+    return;
+  }
+  container.innerHTML = state.folderGroups.map((group) => {
+    const folders = group.folders.filter((folder) => state.showHiddenFolders || !folder.name.startsWith("."));
+    const hiddenFoldersExist = group.folders.some((folder) => folder.name.startsWith("."));
+    return `
+      <section class="folder-group panel">
+        <div class="folder-group-heading">
+          <h2>${escapeHtml(group.name)}</h2>
+          <span class="folder-group-path" title="${escapeHtml(group.path)}">${escapeHtml(group.path)}</span>
+        </div>
+        ${folders.length
+          ? `<div class="folder-list">${folders.map((folder) => `
+            <div class="folder-row">
+              <span class="folder-name" title="${escapeHtml(folder.path)}">${escapeHtml(folder.name)}</span>
+              <button class="button button-secondary folder-open-button" type="button" data-open-folder="${escapeHtml(folder.path)}">Open in VS Code</button>
+            </div>`).join("")}</div>`
+          : `<div class="folder-empty">${hiddenFoldersExist ? "Only hidden folders are currently hidden." : "No subfolders found."}</div>`}
+      </section>`;
+  }).join("");
+}
+
+function switchTab(tab) {
+  const foldersActive = tab === "folders";
+  $("#repositories-tab").setAttribute("aria-selected", String(!foldersActive));
+  $("#folders-tab").setAttribute("aria-selected", String(foldersActive));
+  $("#repositories-panel").hidden = foldersActive;
+  $("#folders-panel").hidden = !foldersActive;
+  $("#scan-button").hidden = foldersActive;
+  $("#scan-folders").hidden = !foldersActive;
+  if (foldersActive) scanFolders();
 }
 
 function renderRepositories() {
@@ -227,7 +271,7 @@ function appendConsole(command, output = "", failed = false) {
 
 function setBusy(isBusy) {
   state.busy = isBusy;
-  document.querySelectorAll(".action-button, .file-action, #terminal-form button, #scan-button, #welcome-scan, #changes-refresh, .root-clone-button, [data-remove-root], #clone-submit, #open-vscode").forEach((button) => {
+  document.querySelectorAll(".action-button, .file-action, #terminal-form button, #scan-button, #scan-folders, #welcome-scan, #changes-refresh, .root-mkdir-button, .root-clone-button, [data-remove-root], [data-open-folder], #clone-submit, #open-vscode").forEach((button) => {
     button.disabled = isBusy;
   });
 }
@@ -248,6 +292,7 @@ async function loadCachedRepositories() {
       state.roots = cache.roots;
       saveRoots();
       renderRoots();
+      scanFolders();
     }
     applyRepositorySnapshot(cache.repositories);
     const results = await Promise.allSettled(
@@ -268,6 +313,25 @@ async function scanAll() {
     if (result.errors.length) showToast(`${result.repositories.length} repositories found; ${result.errors.join(" ")}`, true);
     else showToast(`${result.repositories.length} repositories found.`);
     if (state.selected) appendConsole("Scan all root folders", `${result.repositories.length} repository${result.repositories.length === 1 ? "" : "ies"} found.`);
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function scanFolders() {
+  if (!state.roots.length) {
+    state.folderGroups = [];
+    renderFolderGroups();
+    return;
+  }
+  setBusy(true);
+  try {
+    const result = await api("folders", { roots: state.roots });
+    state.folderGroups = result.roots;
+    renderFolderGroups();
+    if (result.errors.length) showToast(result.errors.join(" "), true);
   } catch (error) {
     showToast(error.message, true);
   } finally {
@@ -399,9 +463,19 @@ $("#root-form").addEventListener("submit", (event) => {
   renderRoots();
   input.value = "";
   showToast("Root folder added.");
+  scanFolders();
 });
 
 $("#root-list").addEventListener("click", (event) => {
+  const mkdirButton = event.target.closest("[data-mkdir-root]");
+  if (mkdirButton) {
+    const root = state.roots[Number(mkdirButton.dataset.mkdirRoot)];
+    if (!root || mkdirButton.disabled) return;
+    const name = window.prompt(`New folder name inside ${root}:`);
+    if (name === null) return;
+    createSubfolder(root, name);
+    return;
+  }
   const cloneButton = event.target.closest("[data-clone-root]");
   if (cloneButton) {
     const root = state.roots[Number(cloneButton.dataset.cloneRoot)];
@@ -418,7 +492,25 @@ $("#root-list").addEventListener("click", (event) => {
   state.roots.splice(Number(button.dataset.removeRoot), 1);
   saveRoots();
   renderRoots();
+  scanFolders();
 });
+
+async function createSubfolder(root, name) {
+  if (!name.trim()) {
+    showToast("Enter a folder name.", true);
+    return;
+  }
+  setBusy(true);
+  try {
+    const result = await api("mkdir", { root, name });
+    showToast(`Created folder ${result.name}.`);
+    await scanFolders();
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    setBusy(false);
+  }
+}
 
 $("#clone-cancel").addEventListener("click", () => $("#clone-dialog").close());
 $("#clone-form").addEventListener("submit", async (event) => {
@@ -459,7 +551,30 @@ $("#access-dialog").addEventListener("cancel", (event) => {
 });
 
 $("#scan-button").addEventListener("click", scanAll);
+$("#scan-folders").addEventListener("click", scanFolders);
 $("#welcome-scan").addEventListener("click", scanAll);
+$("#show-hidden-folders").addEventListener("change", (event) => {
+  state.showHiddenFolders = event.target.checked;
+  renderFolderGroups();
+});
+document.querySelector(".tabs").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-tab]");
+  if (button) switchTab(button.dataset.tab);
+});
+$("#folder-groups").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-open-folder]");
+  if (!button || button.disabled) return;
+  setBusy(true);
+  try {
+    const result = await api("open-folder", { folder: button.dataset.openFolder });
+    if (result.ok) showToast("Opening folder in VS Code on this host.");
+    else showToast(`Could not open VS Code (exit ${result.returncode}).`, true);
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    setBusy(false);
+  }
+});
 repositoryList.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-repo]");
   if (!button) return;
@@ -532,7 +647,9 @@ $("#terminal-form").addEventListener("submit", async (event) => {
 });
 
 renderRoots();
+renderFolderGroups();
 renderRepositories();
+if (state.roots.length) scanFolders();
 loadCachedRepositories();
 
 async function checkApplicationVersion() {
