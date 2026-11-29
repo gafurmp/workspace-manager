@@ -5,6 +5,7 @@ const state = {
   roots: loadRoots(),
   repositories: [],
   folderGroups: [],
+  collapsedRoots: new Set(),
   showHiddenFolders: false,
   selected: "",
   statuses: new Map(),
@@ -145,22 +146,28 @@ function renderFolderGroups() {
     container.innerHTML = '<div class="folder-empty">No subfolders found in the configured root folders.</div>';
     return;
   }
-  container.innerHTML = state.folderGroups.map((group) => {
+  container.innerHTML = state.folderGroups.map((group, index) => {
     const folders = group.folders.filter((folder) => state.showHiddenFolders || !folder.name.startsWith("."));
     const hiddenFoldersExist = group.folders.some((folder) => folder.name.startsWith("."));
+    const collapsed = state.collapsedRoots.has(group.path);
     return `
       <section class="folder-group panel">
         <div class="folder-group-heading">
-          <h2>${escapeHtml(group.name)}</h2>
-          <span class="folder-group-path" title="${escapeHtml(group.path)}">${escapeHtml(group.path)}</span>
+          <div class="folder-group-title">
+            <h2>${escapeHtml(group.name)}</h2>
+            <span class="folder-group-path" title="${escapeHtml(group.path)}">${escapeHtml(group.path)}</span>
+          </div>
+          <button class="folder-toggle-button" type="button" aria-expanded="${!collapsed}" aria-controls="folder-content-${index}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(group.name)}" data-toggle-root="${escapeHtml(group.path)}">${collapsed ? "Expand" : "Collapse"}</button>
         </div>
-        ${folders.length
-          ? `<div class="folder-list">${folders.map((folder) => `
-            <div class="folder-row">
-              <span class="folder-name" title="${escapeHtml(folder.path)}">${escapeHtml(folder.name)}</span>
-              <button class="button button-secondary folder-open-button" type="button" data-open-folder="${escapeHtml(folder.path)}">Open in VS Code</button>
-            </div>`).join("")}</div>`
-          : `<div class="folder-empty">${hiddenFoldersExist ? "Only hidden folders are currently hidden." : "No subfolders found."}</div>`}
+        <div class="folder-content" id="folder-content-${index}" ${collapsed ? "hidden" : ""}>
+          ${folders.length
+            ? `<div class="folder-list">${folders.map((folder) => `
+              <div class="folder-row">
+                <span class="folder-name" title="${escapeHtml(folder.path)}">${escapeHtml(folder.name)}</span>
+                <button class="button button-secondary folder-open-button" type="button" data-open-folder="${escapeHtml(folder.path)}">Open in VS Code</button>
+              </div>`).join("")}</div>`
+            : `<div class="folder-empty">${hiddenFoldersExist ? "Only hidden folders are currently hidden." : "No subfolders found."}</div>`}
+        </div>
       </section>`;
   }).join("");
 }
@@ -562,6 +569,14 @@ document.querySelector(".tabs").addEventListener("click", (event) => {
   if (button) switchTab(button.dataset.tab);
 });
 $("#folder-groups").addEventListener("click", async (event) => {
+  const toggleButton = event.target.closest("[data-toggle-root]");
+  if (toggleButton) {
+    const root = toggleButton.dataset.toggleRoot;
+    if (state.collapsedRoots.has(root)) state.collapsedRoots.delete(root);
+    else state.collapsedRoots.add(root);
+    renderFolderGroups();
+    return;
+  }
   const button = event.target.closest("[data-open-folder]");
   if (!button || button.disabled) return;
   setBusy(true);

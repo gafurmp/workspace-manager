@@ -157,9 +157,12 @@ button { cursor: pointer; }
 .roots-panel { margin-top: 24px; padding: 20px 22px 18px; }
 .folder-groups { display: grid; gap: 12px; margin-top: 13px; }
 .folder-group { padding: 17px 19px; }
-.folder-group-heading { display: flex; min-width: 0; align-items: baseline; gap: 9px; }
+.folder-group-heading { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; }
+.folder-group-title { display: flex; min-width: 0; flex: 1; align-items: baseline; gap: 9px; }
 .folder-group-heading h2 { margin: 0; font-size: 13px; }
 .folder-group-path { min-width: 0; overflow: hidden; color: #8993a2; font: 10px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.folder-toggle-button { min-height: 28px; flex: 0 0 auto; padding: 0 8px; border: 1px solid #e5e8ee; border-radius: 5px; background: #fff; color: #687386; font-size: 10px; font-weight: 600; }
+.folder-toggle-button:hover { border-color: #cfd2f3; background: var(--accent-soft); color: var(--accent-dark); }
 .folder-list { display: grid; gap: 7px; margin-top: 12px; }
 .folder-row { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 10px; border: 1px solid #eff1f4; border-radius: 7px; background: #fcfcfd; }
 .folder-name { min-width: 0; overflow: hidden; color: #4c5869; font: 11px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
