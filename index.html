@@ -9,6 +9,30 @@
     <script src="/app.js" defer></script>
   </head>
   <body>
+    <svg class="icon-sprite" aria-hidden="true" focusable="false">
+      <symbol id="git-branch-icon" viewBox="0 0 24 24"><path d="M6 4v16M6 8c0 0 0 4 6 4s6 4 6 4v4"/><circle cx="6" cy="4" r="2"/><circle cx="6" cy="8" r="2"/><circle cx="18" cy="20" r="2"/></symbol>
+      <symbol id="git-checkout-icon" viewBox="0 0 24 24"><path d="M5 4v16M5 8h8l6 6"/><path d="M14 14h5v-5"/><circle cx="5" cy="4" r="2"/><circle cx="5" cy="8" r="2"/></symbol>
+      <symbol id="git-branch-push-icon" viewBox="0 0 24 24"><path d="M5 4v15M5 8c0 0 0 4 6 4"/><circle cx="5" cy="4" r="2"/><circle cx="5" cy="8" r="2"/><path d="M17 20V9m-4 4 4-4 4 4"/></symbol>
+      <symbol id="git-stage-icon" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM12 8v8m-4-4h8"/></symbol>
+      <symbol id="git-unstage-icon" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 12h8"/></symbol>
+      <symbol id="git-commit-icon" viewBox="0 0 24 24"><path d="M3 12h5m8 0h5"/><circle cx="12" cy="12" r="4"/><path d="m10 12 1.5 1.5L14.5 10"/></symbol>
+      <symbol id="git-stash-icon" viewBox="0 0 24 24"><path d="M4 8h16l-1 12H5L4 8ZM3 5h18M8 12h8m-4-2v5"/></symbol>
+      <symbol id="git-stash-apply-icon" viewBox="0 0 24 24"><path d="M4 10h16l-1 10H5L4 10ZM3 7h18"/><path d="M12 14V3m-4 4 4-4 4 4"/></symbol>
+      <symbol id="git-stash-pop-icon" viewBox="0 0 24 24"><path d="M4 10h16l-1 10H5L4 10ZM3 7h18"/><path d="m9 15 3-3 3 3m-3-3v6"/></symbol>
+      <symbol id="git-discard-icon" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m3 3v7m6-7v7"/></symbol>
+      <symbol id="git-undo-icon" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M5 12h8a6 6 0 0 1 6 6"/></symbol>
+      <symbol id="git-reset-icon" viewBox="0 0 24 24"><path d="M4 8V3m0 5h5"/><path d="M5.5 8A8 8 0 1 1 5 16"/></symbol>
+      <symbol id="git-push-icon" viewBox="0 0 24 24"><path d="M5 19h14M12 16V4m-5 5 5-5 5 5"/></symbol>
+      <symbol id="folder-copy-icon" viewBox="0 0 24 24"><path d="M8 8h12v13H8zM5 16H4V3h12v2"/></symbol>
+      <symbol id="eye-icon" viewBox="0 0 24 24"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="folder-delete-icon" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m3 3v7m6-7v7"/></symbol>
+      <!-- Adapted from Microsoft's VS Code Codicons repo-clone icon (CC BY 4.0): https://github.com/microsoft/vscode-codicons/blob/main/src/icons/repo-clone.svg; license: https://creativecommons.org/licenses/by/4.0/ -->
+      <symbol id="repo-clone-icon" viewBox="0 0 16 16"><path fill="currentColor" d="M6.352 4.147L7.498 5.293V0.5C7.498 0.224 7.722 0 7.998 0C8.274 0 8.498 0.224 8.498 0.5V5.294L9.644 4.148C9.742 4.05 9.87 4.002 9.998 4.002C10.126 4.002 10.254 4.052 10.352 4.148C10.547 4.343 10.547 4.66 10.352 4.855L8.352 6.855C8.157 7.05 7.841 7.05 7.646 6.855L5.646 4.855C5.451 4.66 5.451 4.343 5.646 4.148C5.841 3.953 6.157 3.951 6.352 4.147ZM12.5 12C12.776 12 13 11.776 13 11.5V3C13 1.895 12.105 1 11 1H10V2H11C11.552 2 12 2.448 12 3V11H4V3C4 2.448 4.448 2 5 2H6V1H5C3.895 1 3 1.895 3 3V13C3 14.105 3.895 15 5 15V15.5C5 15.702 5.122 15.885 5.309 15.962C5.495 16.039 5.711 15.997 5.854 15.854L6.5 15.208L7.146 15.854C7.242 15.95 7.37 16 7.5 16C7.564 16 7.63 15.987 7.691 15.962C7.878 15.885 8 15.702 8 15.5V15H12.5C12.776 15 13 14.776 13 14.5C13 14.224 12.776 14 12.5 14H8V13.5C8 13.224 7.776 13 7.5 13H5.5C5.224 13 5 13.224 5 13.5V14C4.448 14 4 13.552 4 13V12H12.5Z"/></symbol>
+      <!-- Adapted from Microsoft's VS Code Codicons refresh icon (CC BY 4.0): https://github.com/microsoft/vscode-codicons/blob/main/src/icons/refresh.svg; license: https://creativecommons.org/licenses/by/4.0/ -->
+      <symbol id="codicon-refresh-icon" viewBox="0 0 16 16"><path fill="currentColor" d="M3 8C3 5.23858 5.23858 3 8 3C9.63527 3 11.0878 3.78495 12.0005 5H10C9.72386 5 9.5 5.22386 9.5 5.5C9.5 5.77614 9.72386 6 10 6H12.8904C12.8973 6.00014 12.9041 6.00014 12.911 6H13C13.2761 6 13.5 5.77614 13.5 5.5V2.5C13.5 2.22386 13.2761 2 13 2C12.7239 2 12.5 2.22386 12.5 2.5V4.03138C11.4009 2.78613 9.79253 2 8 2C4.68629 2 2 4.68629 2 8C2 11.3137 4.68629 14 8 14C11.1301 14 13.6999 11.6035 13.9756 8.54488C14.0003 8.26985 13.7975 8.0268 13.5225 8.00202C13.2474 7.97723 13.0044 8.1801 12.9796 8.45512C12.75 11.003 10.6079 13 8 13C5.23858 13 3 10.7614 3 8Z"/></symbol>
+      <!-- Adapted from Microsoft's VS Code Codicons arrow-swap icon (CC BY 4.0), rotated for sync: https://github.com/microsoft/vscode-codicons/blob/main/src/icons/arrow-swap.svg; license: https://creativecommons.org/licenses/by/4.0/ -->
+      <symbol id="codicon-sync-icon" viewBox="0 0 16 16"><path fill="currentColor" transform="rotate(90 8 8)" d="M11.3536 1.64645C11.1583 1.45118 10.8417 1.45118 10.6464 1.64645C10.4512 1.84171 10.4512 2.15829 10.6464 2.35355L12.2929 4H2.5C2.22386 4 2 4.22386 2 4.5C2 4.77614 2.22386 5 2.5 5H12.2929L10.6464 6.64645C10.4512 6.84171 10.4512 7.15829 10.6464 7.35355C10.8417 7.54882 11.1583 7.54882 11.3536 7.35355L13.8536 4.85355C14.0488 4.65829 14.0488 4.34171 13.8536 4.14645L11.3536 1.64645ZM5.35355 9.35355C5.54882 9.15829 5.54882 8.84171 5.35355 8.64645C5.15829 8.45118 4.84171 8.45118 4.64645 8.64645L2.14645 11.1464C1.95118 11.3417 1.95118 11.6583 2.14645 11.8536L4.64645 14.3536C4.84171 14.5488 5.15829 14.5488 5.35355 14.3536C5.54882 14.1583 5.54882 13.8417 5.35355 13.6464L3.70711 12H13.5C13.7761 12 14 11.7761 14 11.5C14 11.2239 13.7761 11 13.5 11H3.70711L5.35355 9.35355Z"/></symbol>
+    </svg>
     <div class="app-shell">
       <aside class="sidebar">
         <a class="brand" href="/" aria-label="Git Manager home">
@@ -36,14 +60,8 @@
             <div class="eyebrow">YOUR WORKSPACES</div>
             <h1>Git Manager</h1>
           </div>
-          <button class="button button-primary" id="scan-button" type="button">
-            <span class="button-icon" aria-hidden="true">↻</span>
-            Scan all
-          </button>
-          <button class="button button-primary" id="scan-folders" type="button" hidden>
-            <span class="button-icon" aria-hidden="true">↻</span>
-            Scan folders
-          </button>
+          <button class="button button-primary icon-button" id="scan-button" type="button" aria-label="Scan all folders" title="Scan all folders">↻</button>
+          <button class="button button-primary icon-button" id="scan-folders" type="button" aria-label="Scan folders" title="Scan folders" hidden>↻</button>
         </header>
 
         <nav class="tabs" role="tablist" aria-label="Workspace views">
@@ -67,7 +85,7 @@
               <label class="sr-only" for="root-input">Folder path</label>
               <span class="path-prefix" aria-hidden="true">⌁</span>
               <input id="root-input" type="text" placeholder="/Users/you/Projects" autocomplete="off">
-              <button class="button button-secondary" type="submit">Add folder</button>
+              <button class="button button-secondary icon-button" type="submit" aria-label="Add folder" title="Add folder">＋</button>
             </form>
             <div id="root-list" class="root-list" aria-live="polite"></div>
           </section>
@@ -81,8 +99,8 @@
             <label for="clone-url">Git repository URL</label>
             <input id="clone-url" type="text" placeholder="https://github.com/owner/repository.git" autocomplete="off" spellcheck="false" required>
             <div class="clone-form-actions">
-              <button class="button button-secondary" id="clone-cancel" type="button">Cancel</button>
-              <button class="button button-primary" id="clone-submit" type="submit">Clone</button>
+              <button class="button button-secondary icon-button" id="clone-cancel" type="button" aria-label="Cancel" title="Cancel">×</button>
+              <button class="button button-primary icon-button" id="clone-submit" type="submit" aria-label="Clone repository" title="Clone repository">↓</button>
             </div>
           </form>
         </dialog>
@@ -94,8 +112,8 @@
             <label for="access-token">Access key</label>
             <input id="access-token" type="password" autocomplete="current-password" required>
             <div class="clone-form-actions">
-              <button class="button button-secondary" id="access-cancel" type="button">Cancel</button>
-              <button class="button button-primary" type="submit">Connect</button>
+              <button class="button button-secondary icon-button" id="access-cancel" type="button" aria-label="Cancel" title="Cancel">×</button>
+              <button class="button button-primary icon-button" type="submit" aria-label="Connect" title="Connect">↪</button>
             </div>
           </form>
         </dialog>
@@ -106,7 +124,7 @@
             <div class="welcome-icon" aria-hidden="true">⌘</div>
             <h2>Your repositories, in one place.</h2>
             <p>Add a root folder in the Folders tab, then scan to discover repositories and manage their changes.</p>
-            <button class="button button-primary" id="welcome-scan" type="button">Scan all folders</button>
+            <button class="button button-primary icon-button" id="welcome-scan" type="button" aria-label="Scan all folders" title="Scan all folders">↻</button>
           </div>
 
           <div id="repository-view" hidden>
@@ -117,6 +135,8 @@
                   <div class="eyebrow" id="repo-parent"></div>
                   <h2 class="repo-name-line">
                     <span id="repo-name">Select a repository</span>
+                    <button class="button button-secondary icon-button open-remote" id="open-remote" type="button" aria-label="Open repository remote" title="Open repository remote" disabled>↗</button>
+                    <button class="button button-secondary icon-button open-vscode" id="open-vscode" type="button" aria-label="Open repository in VS Code" title="Open in VS Code"><svg class="vscode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 2.5 8.7 10.1 4.3 6.7 2 7.9v8.2l2.3 1.2 4.4-3.4 8.8 7.6 4.2-1.7V4.2zM17.4 6.7v10.6l-5.3-5.3zM4.6 10l2.2 2-2.2 2z"/></svg></button>
                     <span class="repo-branch" id="repo-branch" hidden></span>
                   </h2>
                   <div class="repo-path" id="repo-path"></div>
@@ -124,12 +144,6 @@
               </div>
               <div class="repo-meta">
                 <span class="status-label" id="repo-status-label">Not refreshed</span>
-                <button class="button button-secondary open-remote" id="open-remote" type="button" disabled>
-                  Open remote <span aria-hidden="true">↗</span>
-                </button>
-                <button class="button button-secondary open-vscode" id="open-vscode" type="button">
-                  Open in VS Code
-                </button>
               </div>
             </div>
 
@@ -141,21 +155,21 @@
                 </div>
               </div>
               <div class="action-grid">
-                <button class="action-button" data-action="sync" type="button"><span>⇅</span> Sync</button>
-                <button class="action-button" data-action="switch_branch" type="button"><span>⑂</span> Switch branch</button>
-                <button class="action-button" data-action="checkout" type="button"><span>↙</span> Checkout</button>
-                <button class="action-button" data-action="create_branch" type="button"><span>＋</span> New branch &amp; push</button>
-                <button class="action-button" data-action="stage_all" type="button"><span>＋</span> Stage all</button>
-                <button class="action-button" data-action="unstage_all" type="button"><span>−</span> Unstage all</button>
-                <button class="action-button" data-action="commit" type="button"><span>✓</span> Commit</button>
-                <button class="action-button" data-action="refresh" type="button"><span>↻</span> Refresh</button>
-                <button class="action-button" data-action="stash" type="button"><span>▣</span> Stash</button>
-                <button class="action-button" data-action="stash_apply" type="button"><span>↗</span> Apply stash</button>
-                <button class="action-button" data-action="stash_pop" type="button"><span>↥</span> Pop stash</button>
-                <button class="action-button action-warning" data-action="discard" type="button"><span>⌫</span> Discard changes</button>
-                <button class="action-button" data-action="undo_commit" type="button"><span>↶</span> Undo last commit</button>
-                <button class="action-button action-warning" data-action="hard_reset" type="button"><span>↺</span> Hard reset</button>
-                <button class="action-button" data-action="push" type="button"><span>↑</span> Push</button>
+                <button class="action-button icon-button" data-action="sync" type="button" aria-label="Sync" title="Sync"><svg class="codicon-icon" aria-hidden="true"><use href="#codicon-sync-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="switch_branch" type="button" aria-label="Switch branch" title="Switch branch"><svg class="action-icon" aria-hidden="true"><use href="#git-branch-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="checkout" type="button" aria-label="Checkout" title="Checkout"><svg class="action-icon" aria-hidden="true"><use href="#git-checkout-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="create_branch" type="button" aria-label="New branch and push" title="New branch and push"><svg class="action-icon" aria-hidden="true"><use href="#git-branch-push-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="stage_all" type="button" aria-label="Stage all" title="Stage all"><svg class="action-icon" aria-hidden="true"><use href="#git-stage-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="unstage_all" type="button" aria-label="Unstage all" title="Unstage all"><svg class="action-icon" aria-hidden="true"><use href="#git-unstage-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="commit" type="button" aria-label="Commit" title="Commit"><svg class="action-icon" aria-hidden="true"><use href="#git-commit-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="refresh" type="button" aria-label="Refresh" title="Refresh"><svg class="codicon-icon" aria-hidden="true"><use href="#codicon-refresh-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="stash" type="button" aria-label="Stash" title="Stash"><svg class="action-icon" aria-hidden="true"><use href="#git-stash-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="stash_apply" type="button" aria-label="Apply stash" title="Apply stash"><svg class="action-icon" aria-hidden="true"><use href="#git-stash-apply-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="stash_pop" type="button" aria-label="Pop stash" title="Pop stash"><svg class="action-icon" aria-hidden="true"><use href="#git-stash-pop-icon"></use></svg></button>
+                <button class="action-button action-warning icon-button" data-action="discard" type="button" aria-label="Discard changes" title="Discard changes"><svg class="action-icon" aria-hidden="true"><use href="#git-discard-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="undo_commit" type="button" aria-label="Undo last commit" title="Undo last commit"><svg class="action-icon" aria-hidden="true"><use href="#git-undo-icon"></use></svg></button>
+                <button class="action-button action-warning icon-button" data-action="hard_reset" type="button" aria-label="Hard reset" title="Hard reset"><svg class="action-icon" aria-hidden="true"><use href="#git-reset-icon"></use></svg></button>
+                <button class="action-button icon-button" data-action="push" type="button" aria-label="Push" title="Push"><svg class="action-icon" aria-hidden="true"><use href="#git-push-icon"></use></svg></button>
               </div>
             </section>
 
@@ -165,7 +179,7 @@
                   <h2>Changes <span class="count-pill" id="change-count">0</span></h2>
                   <p>Stage, unstage, or compare individual files.</p>
                 </div>
-                <button class="button button-quiet" id="changes-refresh" type="button">Refresh status</button>
+                <button class="button button-quiet icon-button" id="changes-refresh" type="button" aria-label="Refresh status" title="Refresh status"><svg class="codicon-icon" aria-hidden="true"><use href="#codicon-refresh-icon"></use></svg></button>
               </div>
               <div id="changes-list" class="changes-list">
                 <div class="no-changes">Refresh this repository to see its changes.</div>
@@ -179,9 +193,9 @@
                   <p id="console-context">Command output will appear here.</p>
                 </div>
                 <div class="console-tools">
-                  <button class="mode-switch active" id="output-mode" type="button">Output</button>
-                  <button class="mode-switch" id="terminal-mode" type="button">Terminal</button>
-                  <button class="button button-quiet clear-button" id="clear-console" type="button">Clear</button>
+                  <button class="mode-switch icon-button active" id="output-mode" type="button" aria-label="Output" title="Output">≡</button>
+                  <button class="mode-switch icon-button" id="terminal-mode" type="button" aria-label="Terminal" title="Terminal">&gt;_</button>
+                  <button class="button button-quiet clear-button icon-button" id="clear-console" type="button" aria-label="Clear output" title="Clear output">⌫</button>
                 </div>
               </div>
               <div class="console-body" id="console-body" aria-live="polite">
@@ -191,7 +205,7 @@
                 <span class="terminal-prompt" aria-hidden="true">›</span>
                 <label class="sr-only" for="terminal-command">Command to run</label>
                 <input id="terminal-command" type="text" placeholder="Run a command in this repository…" autocomplete="off" spellcheck="false">
-                <button class="button button-primary" type="submit">Run</button>
+                <button class="button button-primary icon-button" type="submit" aria-label="Run command" title="Run command">▶</button>
               </form>
               <div class="terminal-note" id="terminal-note" hidden>Runs a shell command from the repository root. Interactive prompts and full-screen terminal apps are not supported.</div>
             </section>

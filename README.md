@@ -18,7 +18,7 @@ From this directory:
 python3 server.py
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). In **Folders**, add one or more root-folder paths, create subfolders with **New folder**, and browse folders one level at a time by double-clicking a folder or using its expand button. **View contents** lists immediate files and subfolders; each item can be opened in its default application, deleted with confirmation, or copied by path. Copy any root or listed folder path, open folders in VS Code, or delete them with confirmation; deleting a folder also deletes its contents. In **Repositories**, choose **Scan all** to search those same roots recursively for Git repositories.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). In **Folders**, add one or more root-folder paths, create subfolders with **New folder**, and browse folders one level at a time by double-clicking a folder or using its expand icon. The contents icon lists immediate files and subfolders; each item can be opened in its default application, deleted with confirmation, or copied by path. Folder and repository actions appear as icons beside their names; hover over an icon to see its action. In **Repositories**, choose the scan icon to search configured roots recursively for Git repositories.
 
 Use **Clone here** next to any configured root to clone a repository into that folder. HTTPS, SSH, Git, file, and SCP-style URLs are supported; after a successful clone the repository list and cache refresh automatically.
 

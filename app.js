@@ -146,10 +146,10 @@ function renderRoots() {
   $("#root-list").innerHTML = state.roots.map((root, index) => `
     <div class="root-chip">
       <span title="${escapeHtml(root)}">${escapeHtml(root)}</span>
-      <button class="root-mkdir-button" type="button" aria-label="Create a subfolder in ${escapeHtml(root)}" data-mkdir-root="${index}">New folder</button>
-      <button class="root-clone-button" type="button" aria-label="Clone repository into ${escapeHtml(root)}" data-clone-root="${index}">Clone here</button>
-      <button class="root-copy-button" type="button" aria-label="Copy path of ${escapeHtml(root)}" title="Copy path" data-copy-root="${index}">Copy</button>
-      <button class="root-remove-button" type="button" aria-label="Remove ${escapeHtml(root)}" data-remove-root="${index}">×</button>
+      <button class="root-mkdir-button icon-button" type="button" aria-label="Create a subfolder in ${escapeHtml(root)}" title="Create subfolder" data-mkdir-root="${index}">＋</button>
+      <button class="root-clone-button icon-button" type="button" aria-label="Clone repository into ${escapeHtml(root)}" title="Clone here" data-clone-root="${index}"><svg class="codicon-icon" aria-hidden="true"><use href="#repo-clone-icon"></use></svg></button>
+      <button class="root-copy-button icon-button" type="button" aria-label="Copy path of ${escapeHtml(root)}" title="Copy path" data-copy-root="${index}"><svg class="action-icon" aria-hidden="true"><use href="#folder-copy-icon"></use></svg></button>
+      <button class="root-remove-button icon-button" type="button" aria-label="Remove ${escapeHtml(root)} from root folders" title="Remove root" data-remove-root="${index}">×</button>
     </div>`).join("");
 }
 
@@ -184,18 +184,18 @@ function renderFolderGroups() {
             <div class="contents-item-description">
               <span class="contents-kind">${escapeHtml(item.kind)}</span>
               <span class="contents-name" title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</span>
-            </div>
-            <div class="contents-item-actions">
-              <button class="button button-secondary contents-open-button" type="button" aria-label="Open ${escapeHtml(item.name)} in its default application" data-open-item="${escapeHtml(item.name)}" data-folder="${escapeHtml(path)}" data-root="${escapeHtml(rootPath)}">Open</button>
-              <button class="button button-secondary contents-copy-button" type="button" aria-label="Copy path of ${escapeHtml(item.name)}" data-copy-item="${escapeHtml(item.path)}">Copy path</button>
-              <button class="button button-danger contents-delete-button" type="button" aria-label="Delete ${escapeHtml(item.name)}" data-delete-item="${escapeHtml(item.name)}" data-item-kind="${escapeHtml(item.kind)}" data-folder="${escapeHtml(path)}" data-root="${escapeHtml(rootPath)}">Delete</button>
+              <div class="contents-item-actions">
+                <button class="button button-secondary contents-open-button icon-button" type="button" aria-label="Open ${escapeHtml(item.name)} in its default application" title="Open in default application" data-open-item="${escapeHtml(item.name)}" data-folder="${escapeHtml(path)}" data-root="${escapeHtml(rootPath)}">↗</button>
+                <button class="button button-secondary contents-copy-button icon-button" type="button" aria-label="Copy path of ${escapeHtml(item.name)}" title="Copy path" data-copy-item="${escapeHtml(item.path)}"><svg class="action-icon" aria-hidden="true"><use href="#folder-copy-icon"></use></svg></button>
+                <button class="button button-danger contents-delete-button icon-button" type="button" aria-label="Delete ${escapeHtml(item.name)}" title="Delete item" data-delete-item="${escapeHtml(item.name)}" data-item-kind="${escapeHtml(item.kind)}" data-folder="${escapeHtml(path)}" data-root="${escapeHtml(rootPath)}"><svg class="action-icon" aria-hidden="true"><use href="#folder-delete-icon"></use></svg></button>
+              </div>
             </div>
           </div>`).join("")}</div>`
         : '<div class="folder-empty">This folder is empty.</div>';
     return `<section class="folder-contents-panel">
       <div class="folder-contents-heading">
         <strong>Immediate contents</strong>
-        <button class="folder-toggle-button" type="button" aria-expanded="true" aria-label="Hide contents of ${escapeHtml(path)}" data-toggle-contents="${escapeHtml(path)}" data-root="${escapeHtml(rootPath)}">Hide contents</button>
+        <button class="folder-toggle-button icon-button" type="button" aria-expanded="true" aria-label="Hide contents of ${escapeHtml(path)}" title="Hide contents" data-toggle-contents="${escapeHtml(path)}" data-root="${escapeHtml(rootPath)}">⌃</button>
       </div>
       ${contents}
     </section>`;
@@ -216,13 +216,13 @@ function renderFolderGroups() {
         : "";
       return `<div class="folder-entry">
         <div class="folder-row">
-          <button class="folder-expand-button" type="button" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} ${escapeHtml(folder.name)}" data-toggle-folder="${escapeHtml(folder.path)}" data-root="${escapeHtml(rootPath)}">${expanded ? "−" : "+"}</button>
           <span class="folder-name" title="${escapeHtml(folder.path)}" data-folder-path="${escapeHtml(folder.path)}" data-root="${escapeHtml(rootPath)}">${escapeHtml(folder.name)}</span>
           <div class="folder-actions">
-            <button class="button button-secondary folder-open-button" type="button" data-open-folder="${escapeHtml(folder.path)}">Open in VS Code</button>
-            <button class="button button-secondary folder-copy-button" type="button" aria-label="Copy path of ${escapeHtml(folder.name)}" data-copy-folder="${escapeHtml(folder.path)}">Copy path</button>
-            <button class="button button-secondary folder-contents-button" type="button" aria-expanded="${state.expandedContents.has(folder.path)}" aria-label="${state.expandedContents.has(folder.path) ? "Hide" : "View"} contents of ${escapeHtml(folder.name)}" data-toggle-contents="${escapeHtml(folder.path)}" data-root="${escapeHtml(rootPath)}">${state.expandedContents.has(folder.path) ? "Hide contents" : "View contents"}</button>
-            <button class="button button-danger folder-delete-button" type="button" aria-label="Delete ${escapeHtml(folder.name)} and its contents" data-delete-folder="${escapeHtml(folder.path)}" data-root="${escapeHtml(rootPath)}">Delete</button>
+            <button class="folder-expand-button icon-button" type="button" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} ${escapeHtml(folder.name)}" title="${expanded ? "Collapse" : "Expand"} folder" data-toggle-folder="${escapeHtml(folder.path)}" data-root="${escapeHtml(rootPath)}">${expanded ? "−" : "+"}</button>
+            <button class="button button-secondary folder-open-button icon-button" type="button" aria-label="Open ${escapeHtml(folder.name)} in VS Code" title="Open in VS Code" data-open-folder="${escapeHtml(folder.path)}"><svg class="vscode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 2.5 8.7 10.1 4.3 6.7 2 7.9v8.2l2.3 1.2 4.4-3.4 8.8 7.6 4.2-1.7V4.2zM17.4 6.7v10.6l-5.3-5.3zM4.6 10l2.2 2-2.2 2z"/></svg></button>
+            <button class="button button-secondary folder-copy-button icon-button" type="button" aria-label="Copy path of ${escapeHtml(folder.name)}" title="Copy path" data-copy-folder="${escapeHtml(folder.path)}"><svg class="action-icon" aria-hidden="true"><use href="#folder-copy-icon"></use></svg></button>
+            <button class="button button-secondary folder-contents-button icon-button" type="button" aria-expanded="${state.expandedContents.has(folder.path)}" aria-label="${state.expandedContents.has(folder.path) ? "Hide" : "View"} contents of ${escapeHtml(folder.name)}" title="${state.expandedContents.has(folder.path) ? "Hide" : "View"} contents" data-toggle-contents="${escapeHtml(folder.path)}" data-root="${escapeHtml(rootPath)}"><svg class="action-icon" aria-hidden="true"><use href="#eye-icon"></use></svg></button>
+            <button class="button button-danger folder-delete-button icon-button" type="button" aria-label="Delete ${escapeHtml(folder.name)} and its contents" title="Delete folder" data-delete-folder="${escapeHtml(folder.path)}" data-root="${escapeHtml(rootPath)}"><svg class="action-icon" aria-hidden="true"><use href="#folder-delete-icon"></use></svg></button>
           </div>
         </div>${nested}${renderFolderContents(folder.path, rootPath)}
       </div>`;
@@ -235,11 +235,11 @@ function renderFolderGroups() {
         <div class="folder-group-heading">
           <div class="folder-group-title">
             <h2>${escapeHtml(group.name)}</h2>
+            <div class="folder-group-actions">
+              <button class="folder-toggle-button icon-button" type="button" aria-expanded="${state.expandedContents.has(group.path)}" aria-label="${state.expandedContents.has(group.path) ? "Hide" : "View"} contents of ${escapeHtml(group.name)}" title="${state.expandedContents.has(group.path) ? "Hide" : "View"} contents" data-toggle-contents="${escapeHtml(group.path)}" data-root="${escapeHtml(group.path)}"><svg class="action-icon" aria-hidden="true"><use href="#eye-icon"></use></svg></button>
+              <button class="folder-toggle-button icon-button" type="button" aria-expanded="${!collapsed}" aria-controls="folder-content-${index}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(group.name)}" title="${collapsed ? "Expand" : "Collapse"} root" data-toggle-root="${escapeHtml(group.path)}">${collapsed ? "⌄" : "⌃"}</button>
+            </div>
             <span class="folder-group-path" title="${escapeHtml(group.path)}">${escapeHtml(group.path)}</span>
-          </div>
-          <div class="folder-group-actions">
-            <button class="folder-toggle-button" type="button" aria-expanded="${state.expandedContents.has(group.path)}" aria-label="${state.expandedContents.has(group.path) ? "Hide" : "View"} contents of ${escapeHtml(group.name)}" data-toggle-contents="${escapeHtml(group.path)}" data-root="${escapeHtml(group.path)}">${state.expandedContents.has(group.path) ? "Hide contents" : "View contents"}</button>
-            <button class="folder-toggle-button" type="button" aria-expanded="${!collapsed}" aria-controls="folder-content-${index}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(group.name)}" data-toggle-root="${escapeHtml(group.path)}">${collapsed ? "Expand" : "Collapse"}</button>
           </div>
         </div>
         <div class="folder-content" id="folder-content-${index}" ${collapsed ? "hidden" : ""}>
@@ -342,7 +342,7 @@ function renderRepositories() {
   }
   repositoryList.innerHTML = state.repositories.map((repo) => {
     const status = state.statuses.get(repo.path);
-    return `<button type="button" class="repo-nav ${repo.path === state.selected ? "selected" : ""}" data-repo="${escapeHtml(repo.path)}" title="${escapeHtml(repo.path)}">
+    return `<button type="button" class="repo-nav ${repo.path === state.selected ? "selected" : ""}" data-repo="${escapeHtml(repo.path)}" title="${escapeHtml(repo.name)} — ${escapeHtml(repo.path)}">
       <span class="repo-nav-icon" aria-hidden="true">⑂</span>
       <span class="repo-nav-name">${escapeHtml(repo.name)}</span>
       ${status && !status.clean ? '<span class="repo-nav-dirty" title="Has changes"></span>' : ""}
@@ -367,7 +367,9 @@ function renderSelectedRepository() {
   const openRemote = $("#open-remote");
   const remoteUrl = status?.remote_url || repo.remote_url;
   openRemote.disabled = !remoteUrl;
-  openRemote.title = remoteUrl || "No web-compatible remote is configured.";
+  openRemote.title = remoteUrl ? "Open repository remote" : "No web-compatible remote is configured.";
+  openRemote.setAttribute("aria-label", `Open remote for ${repo.name}`);
+  $("#open-vscode").setAttribute("aria-label", `Open ${repo.name} in VS Code`);
   const label = $("#repo-status-label");
   if (!status) {
     label.textContent = repo.branch ? "Cached · refresh for status" : "Not refreshed";
@@ -401,8 +403,8 @@ function renderChanges(status) {
       <span class="change-status ${staged ? "staged" : ""}" title="Index / working tree">${escapeHtml(file.status)}</span>
       <span class="change-path" title="${path}">${path}</span>
       <div class="change-actions">
-        <button type="button" class="file-action" data-file-action="${staged ? "unstage_file" : "stage_file"}" data-file="${fileArg}">${staged ? "Unstage" : "Stage"}</button>
-        <button type="button" class="file-action" data-file-action="compare" data-file="${fileArg}">Compare</button>
+        <button type="button" class="file-action icon-button" aria-label="${staged ? "Unstage" : "Stage"} ${escapeHtml(file.path)}" title="${staged ? "Unstage" : "Stage"}" data-file-action="${staged ? "unstage_file" : "stage_file"}" data-file="${fileArg}">${staged ? "−" : "＋"}</button>
+        <button type="button" class="file-action icon-button" aria-label="Compare ${escapeHtml(file.path)}" title="Compare file" data-file-action="compare" data-file="${fileArg}">⇄</button>
       </div>
     </div>`;
   }).join("");

@@ -127,6 +127,7 @@ button { cursor: pointer; }
 .topbar h1 { margin: 5px 0 0; font-size: 23px; letter-spacing: -.7px; }
 .tabs { display: flex; gap: 5px; margin-top: 17px; border-bottom: 1px solid var(--line); }
 .tab-button { min-height: 37px; padding: 0 13px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #7e8999; font-size: 12px; font-weight: 600; }
+.tab-button.icon-button { width: 42px; min-width: 42px; padding: 0; font-size: 17px; }
 .tab-button:hover { color: var(--accent-dark); }
 .tab-button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--accent-dark); }
 .tab-panel[hidden] { display: none; }
@@ -144,6 +145,11 @@ button { cursor: pointer; }
   font-weight: 600;
   transition: background .15s, border-color .15s, transform .15s;
 }
+.button.icon-button { width: 36px; min-width: 36px; height: 36px; padding: 0; gap: 0; font-size: 17px; line-height: 1; }
+.vscode-icon { display: block; width: 18px; height: 18px; flex: 0 0 18px; fill: #007acc; }
+.icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.action-icon { display: block; width: 18px; height: 18px; flex: 0 0 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.codicon-icon { display: block; width: 16px; height: 16px; flex: 0 0 16px; }
 .button:active, .action-button:active { transform: translateY(1px); }
 .button-primary { background: var(--accent); color: white; box-shadow: 0 3px 8px #5e65df2b; }
 .button-primary:hover { background: var(--accent-dark); }
@@ -158,34 +164,33 @@ button { cursor: pointer; }
 .folder-groups { display: grid; gap: 12px; margin-top: 13px; }
 .folder-group { padding: 17px 19px; }
 .folder-group-heading { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; }
-.folder-group-title { display: flex; min-width: 0; flex: 1; align-items: baseline; gap: 9px; }
+.folder-group-title { display: flex; min-width: 0; flex: 1; align-items: center; gap: 9px; }
 .folder-group-heading h2 { margin: 0; font-size: 13px; }
 .folder-group-path { min-width: 0; overflow: hidden; color: #8993a2; font: 10px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .folder-group-actions { display: flex; flex: 0 0 auto; gap: 7px; }
 .folder-toggle-button { min-height: 28px; flex: 0 0 auto; padding: 0 8px; border: 1px solid #e5e8ee; border-radius: 5px; background: #fff; color: #687386; font-size: 10px; font-weight: 600; }
+.folder-toggle-button.icon-button { width: 30px; min-width: 30px; height: 28px; padding: 0; font-size: 15px; }
 .folder-toggle-button:hover { border-color: #cfd2f3; background: var(--accent-soft); color: var(--accent-dark); }
 .folder-list { display: grid; gap: 7px; margin-top: 12px; }
 .folder-entry { min-width: 0; }
-.folder-row { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 10px; border: 1px solid #eff1f4; border-radius: 7px; background: #fcfcfd; }
-.folder-name { min-width: 0; flex: 1; overflow: hidden; color: #4c5869; font: 11px var(--mono); text-overflow: ellipsis; white-space: nowrap; cursor: default; }
-.folder-expand-button { width: 23px; height: 23px; flex: 0 0 auto; border: 1px solid #e5e8ee; border-radius: 5px; background: #fff; color: #687386; font-size: 15px; line-height: 1; }
+.folder-row { display: flex; min-width: 0; align-items: center; justify-content: flex-start; gap: 7px; padding: 9px 10px; border: 1px solid #eff1f4; border-radius: 7px; background: #fcfcfd; }
+.folder-name { min-width: 0; max-width: 40%; flex: 0 1 auto; overflow: hidden; color: #4c5869; font: 11px var(--mono); text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.folder-expand-button.icon-button { width: 27px; min-width: 27px; height: 27px; padding: 0; border: 1px solid #e5e8ee; border-radius: 5px; background: #fff; color: #687386; font-size: 15px; line-height: 1; }
 .folder-expand-button:hover { border-color: #cfd2f3; background: var(--accent-soft); color: var(--accent-dark); }
-.folder-actions { display: flex; flex: 0 0 auto; gap: 7px; }
-.folder-open-button { min-height: 30px; flex: 0 0 auto; padding: 0 10px; }
-.folder-copy-button { min-height: 30px; flex: 0 0 auto; padding: 0 9px; }
-.folder-contents-button { min-height: 30px; flex: 0 0 auto; padding: 0 8px; }
-.folder-delete-button { min-height: 30px; padding: 0 10px; border-color: #f0d7d9; background: #fff; color: #a33f49; }
+.folder-actions { display: flex; flex: 0 0 auto; gap: 5px; }
+.folder-open-button.icon-button, .folder-copy-button.icon-button, .folder-contents-button.icon-button, .folder-delete-button.icon-button { width: 32px; min-width: 32px; height: 32px; padding: 0; }
+.folder-delete-button { border-color: #f0d7d9; background: #fff; color: #a33f49; }
 .folder-delete-button:hover { border-color: #e9bec2; background: #fff4f4; color: #8f2f39; }
 .folder-children { margin: 4px 0 0 22px; padding-left: 12px; border-left: 1px solid #e5e8ee; }
 .folder-contents-panel { margin: 8px 0 0 22px; padding: 11px; border: 1px solid #e8ebf1; border-radius: 7px; background: #fafbfc; }
 .folder-contents-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #596577; font-size: 11px; }
 .contents-list { display: grid; gap: 6px; margin-top: 9px; }
-.contents-item { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 8px; border: 1px solid #eff1f4; border-radius: 6px; background: #fff; }
-.contents-item-description { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.contents-item { display: flex; min-width: 0; align-items: center; justify-content: flex-start; gap: 8px; padding: 7px 8px; border: 1px solid #eff1f4; border-radius: 6px; background: #fff; }
+.contents-item-description { display: flex; min-width: 0; flex: 1; align-items: center; gap: 8px; }
 .contents-kind { flex: 0 0 auto; color: #8993a2; font-size: 10px; text-transform: capitalize; }
-.contents-name { min-width: 0; overflow: hidden; color: #4c5869; font: 11px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.contents-name { min-width: 0; max-width: 45%; flex: 0 1 auto; overflow: hidden; color: #4c5869; font: 11px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .contents-item-actions { display: flex; flex: 0 0 auto; gap: 6px; }
-.contents-item-actions .button { min-height: 28px; padding: 0 8px; }
+.contents-item-actions .button.icon-button { width: 30px; min-width: 30px; height: 30px; padding: 0; }
 .contents-delete-button { border-color: #f0d7d9; background: #fff; color: #a33f49; }
 .contents-delete-button:hover { border-color: #e9bec2; background: #fff4f4; color: #8f2f39; }
 .folder-empty { padding: 11px 1px 2px; color: #929baa; font-size: 11px; }
@@ -219,10 +224,11 @@ button { cursor: pointer; }
 .path-prefix { position: absolute; top: 9px; left: 12px; color: #929baa; font-size: 17px; }
 .root-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
 .root-chip { display: inline-flex; max-width: 100%; align-items: center; gap: 7px; padding: 5px 8px 5px 10px; border: 1px solid #e7eaf0; border-radius: 6px; background: #fafbfc; color: #596577; font: 10px var(--mono); }
-.root-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.root-chip > span { min-width: 0; flex: 0 1 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .root-chip button { display: grid; width: 18px; height: 18px; flex: 0 0 18px; place-items: center; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #8993a2; font-size: 15px; }
 .root-chip button:hover { background: #eceef2; color: #495365; }
-.root-chip .root-mkdir-button, .root-chip .root-clone-button, .root-chip .root-copy-button { width: auto; height: 21px; flex: 0 0 auto; padding: 0 7px; border: 1px solid #e1e4f6; background: #fff; color: var(--accent); font: 600 10px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.root-chip .root-mkdir-button, .root-chip .root-clone-button, .root-chip .root-copy-button { width: 24px; min-width: 24px; height: 24px; flex: 0 0 24px; padding: 0; border: 1px solid #e1e4f6; background: #fff; color: var(--accent); font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.root-chip .root-remove-button.icon-button { width: 24px; min-width: 24px; height: 24px; flex: 0 0 24px; font-size: 16px; }
 .root-chip .root-mkdir-button:hover, .root-chip .root-clone-button:hover, .root-chip .root-copy-button:hover { border-color: #cfd2f3; background: var(--accent-soft); color: var(--accent-dark); }
 
 .clone-dialog { width: min(440px, calc(100vw - 32px)); padding: 0; border: 1px solid #e4e7ef; border-radius: 10px; background: var(--panel); color: var(--ink); box-shadow: 0 18px 55px #17203340; }
@@ -246,7 +252,8 @@ button { cursor: pointer; }
 .repo-icon { display: grid; width: 40px; height: 40px; flex: 0 0 40px; place-items: center; border: 1px solid #e4e6fb; border-radius: 10px; background: #f4f4ff; color: var(--accent); font-size: 22px; }
 .repo-title-text { min-width: 0; }
 .repo-name-line { display: flex; min-width: 0; align-items: baseline; gap: 7px; margin: 3px 0; font-size: 17px; letter-spacing: -.45px; }
-.repo-name-line #repo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-name-line #repo-name { max-width: min(45vw, 360px); flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-name-line .icon-button { width: 32px; min-width: 32px; height: 32px; flex: 0 0 32px; font-size: 15px; }
 .repo-branch { flex: 0 0 auto; color: #7772d4; font-size: 13px; font-weight: 600; letter-spacing: -.1px; }
 .repo-path { overflow: hidden; color: #8993a2; font: 10px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .repo-meta { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; }
@@ -257,11 +264,10 @@ button { cursor: pointer; }
 
 .actions-panel { margin-top: 13px; padding: 17px 19px 18px; }
 .action-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; margin-top: 15px; }
-.action-button { display: flex; min-height: 35px; align-items: center; justify-content: flex-start; gap: 7px; padding: 0 9px; overflow: hidden; border: 1px solid #e8ebf0; border-radius: 6px; background: white; color: #556174; font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; transition: background .15s, border-color .15s, transform .15s; }
+.action-button { display: flex; min-height: 35px; align-items: center; justify-content: center; gap: 0; padding: 0; overflow: hidden; border: 1px solid #e8ebf0; border-radius: 6px; background: white; color: #556174; font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; transition: background .15s, border-color .15s, transform .15s; }
 .action-button:hover { border-color: #ced2ee; background: #f8f8ff; }
-.action-button span { color: #7a80db; font-size: 14px; }
+.action-button.icon-button { width: 100%; color: #7a80db; }
 .action-button.action-warning { color: #9c5959; }
-.action-button.action-warning span { color: #c46b6b; }
 
 .changes-panel { margin-top: 13px; overflow: hidden; }
 .changes-heading { align-items: center; padding: 16px 19px 14px; }
@@ -276,6 +282,7 @@ button { cursor: pointer; }
 .change-path { min-width: 0; flex: 1; overflow: hidden; color: #4c5869; font: 10px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .change-actions { display: flex; flex: 0 0 auto; gap: 5px; }
 .file-action { min-height: 26px; padding: 0 8px; border: 1px solid #e8ebf0; border-radius: 5px; background: #fff; color: #626d7d; font-size: 10px; }
+.file-action.icon-button { width: 30px; min-width: 30px; height: 28px; padding: 0; font-size: 16px; }
 .file-action:hover { border-color: #cfd3ee; background: #f7f7ff; color: var(--accent-dark); }
 
 .console-panel { margin-top: 13px; overflow: hidden; }
@@ -284,6 +291,7 @@ button { cursor: pointer; }
 .console-dot { width: 7px; height: 7px; border-radius: 50%; background: #7a80de; }
 .console-tools { display: flex; align-items: center; gap: 4px; }
 .mode-switch { min-height: 28px; padding: 0 9px; border: 0; border-radius: 5px; background: transparent; color: #8992a0; font-size: 10px; font-weight: 600; }
+.mode-switch.icon-button { width: 30px; min-width: 30px; height: 28px; padding: 0; font-size: 14px; }
 .mode-switch.active { background: #eff0ff; color: var(--accent-dark); }
 .clear-button { margin-left: 6px; }
 .console-body { min-height: 104px; max-height: 350px; overflow: auto; padding: 14px 18px; background: #20283a; color: #d7ddec; }
@@ -318,8 +326,6 @@ button { cursor: pointer; }
   .repo-heading { align-items: flex-start; flex-direction: column; }
   .repo-meta { width: 100%; justify-content: space-between; }
   .action-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .folder-row { flex-wrap: wrap; }
-  .folder-actions { flex: 1 1 100%; margin-left: 35px; flex-wrap: wrap; }
 }
 
 @media (max-width: 560px) {
@@ -340,9 +346,6 @@ button { cursor: pointer; }
   .root-form input { flex: 1 1 100%; }
   .root-form .button { margin-left: auto; }
   .action-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .contents-item { align-items: flex-start; flex-direction: column; }
-  .contents-item-description { width: 100%; }
-  .contents-item-actions { flex-wrap: wrap; }
   .actions-panel { padding: 15px; }
   .changes-heading { align-items: flex-start; }
   .change-row { gap: 7px; padding-right: 8px; padding-left: 10px; }
