@@ -5,6 +5,12 @@ const state = {
   roots: loadRoots(),
   repositories: [],
   folderGroups: [],
+  folderChildren: new Map(),
+  folderContents: new Map(),
+  expandedFolders: new Set(),
+  expandedContents: new Set(),
+  loadingFolders: new Set(),
+  loadingContents: new Set(),
   collapsedRoots: new Set(),
   showHiddenFolders: false,
   selected: "",
@@ -32,6 +38,16 @@ function loadRoots() {
 
 function saveRoots() {
   localStorage.setItem(ROOTS_KEY, JSON.stringify(state.roots));
+}
+
+async function persistRoots() {
+  try {
+    await api("roots", { roots: state.roots });
+    return true;
+  } catch (error) {
+    showToast(`Could not save root folders: ${error.message}`, true);
+    return false;
+  }
 }
 
 function escapeHtml(value) {
@@ -132,8 +148,18 @@ function renderRoots() {
       <span title="${escapeHtml(root)}">${escapeHtml(root)}</span>
       <button class="root-mkdir-button" type="button" aria-label="Create a subfolder in ${escapeHtml(root)}" data-mkdir-root="${index}">New folder</button>
       <button class="root-clone-button" type="button" aria-label="Clone repository into ${escapeHtml(root)}" data-clone-root="${index}">Clone here</button>
+      <button class="root-copy-button" type="button" aria-label="Copy path of ${escapeHtml(root)}" title="Copy path" data-copy-root="${index}">Copy</button>
       <button class="root-remove-button" type="button" aria-label="Remove ${escapeHtml(root)}" data-remove-root="${index}">×</button>
     </div>`).join("");
+}
+
+async function copyPath(path) {
+  try {
+    await navigator.clipboard.writeText(path);
+    showToast("Folder path copied.");
+  } catch (error) {
+    showToast(`Could not copy folder path: ${error.message}`, true);
+  }
 }
 
 function renderFolderGroups() {
@@ -146,9 +172,63 @@ function renderFolderGroups() {
     container.innerHTML = '<div class="folder-empty">No subfolders found in the configured root folders.</div>';
     return;
   }
+  function renderFolderContents(path, rootPath) {
+    if (!state.expandedContents.has(path)) return "";
+    const items = state.folderContents.get(path);
+    const loading = state.loadingContents.has(path);
+    const contents = loading
+      ? '<div class="folder-empty">Loading contents…</div>'
+      : items?.length
+        ? `<div class="contents-list">${items.map((item) => `
+          <div class="contents-item">
+            <div class="contents-item-description">
+              <span class="contents-kind">${escapeHtml(item.kind)}</span>
+              <span class="contents-name" title="${escapeHtml(item.path)}">${escapeHtml(item.name)}</span>
+            </div>
+            <div class="contents-item-actions">
+              <button class="button button-secondary contents-open-button" type="button" aria-label="Open ${escapeHtml(item.name)} in its default application" data-open-item="${escapeHtml(item.name)}" data-folder="${escapeHtml(path)}" data-root="${escapeHtml(rootPath)}">Open</button>
+              <button class="button button-secondary contents-copy-button" type="button" aria-label="Copy path of ${escapeHtml(item.name)}" data-copy-item="${escapeHtml(item.path)}">Copy path</button>
+              <button class="button button-danger contents-delete-button" type="button" aria-label="Delete ${escapeHtml(item.name)}" data-delete-item="${escapeHtml(item.name)}" data-item-kind="${escapeHtml(item.kind)}" data-folder="${escapeHtml(path)}" data-root="${escapeHtml(rootPath)}">Delete</button>
+            </div>
+          </div>`).join("")}</div>`
+        : '<div class="folder-empty">This folder is empty.</div>';
+    return `<section class="folder-contents-panel">
+      <div class="folder-contents-heading">
+        <strong>Immediate contents</strong>
+        <button class="folder-toggle-button" type="button" aria-expanded="true" aria-label="Hide contents of ${escapeHtml(path)}" data-toggle-contents="${escapeHtml(path)}" data-root="${escapeHtml(rootPath)}">Hide contents</button>
+      </div>
+      ${contents}
+    </section>`;
+  }
+  function renderFolderItems(folders, rootPath) {
+    const visibleFolders = folders.filter((folder) => state.showHiddenFolders || !folder.name.startsWith("."));
+    if (!visibleFolders.length) {
+      return `<div class="folder-empty">${folders.length ? "Only hidden folders are currently hidden." : "No subfolders found."}</div>`;
+    }
+    return `<div class="folder-list">${visibleFolders.map((folder) => {
+      const expanded = state.expandedFolders.has(folder.path);
+      const loading = state.loadingFolders.has(folder.path);
+      const children = state.folderChildren.get(folder.path);
+      const nested = expanded
+        ? `<div class="folder-children" role="group">${loading
+          ? '<div class="folder-empty">Loading folders…</div>'
+          : children ? renderFolderItems(children, rootPath) : '<div class="folder-empty">No subfolders found.</div>'}</div>`
+        : "";
+      return `<div class="folder-entry">
+        <div class="folder-row">
+          <button class="folder-expand-button" type="button" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} ${escapeHtml(folder.name)}" data-toggle-folder="${escapeHtml(folder.path)}" data-root="${escapeHtml(rootPath)}">${expanded ? "−" : "+"}</button>
+          <span class="folder-name" title="${escapeHtml(folder.path)}" data-folder-path="${escapeHtml(folder.path)}" data-root="${escapeHtml(rootPath)}">${escapeHtml(folder.name)}</span>
+          <div class="folder-actions">
+            <button class="button button-secondary folder-open-button" type="button" data-open-folder="${escapeHtml(folder.path)}">Open in VS Code</button>
+            <button class="button button-secondary folder-copy-button" type="button" aria-label="Copy path of ${escapeHtml(folder.name)}" data-copy-folder="${escapeHtml(folder.path)}">Copy path</button>
+            <button class="button button-secondary folder-contents-button" type="button" aria-expanded="${state.expandedContents.has(folder.path)}" aria-label="${state.expandedContents.has(folder.path) ? "Hide" : "View"} contents of ${escapeHtml(folder.name)}" data-toggle-contents="${escapeHtml(folder.path)}" data-root="${escapeHtml(rootPath)}">${state.expandedContents.has(folder.path) ? "Hide contents" : "View contents"}</button>
+            <button class="button button-danger folder-delete-button" type="button" aria-label="Delete ${escapeHtml(folder.name)} and its contents" data-delete-folder="${escapeHtml(folder.path)}" data-root="${escapeHtml(rootPath)}">Delete</button>
+          </div>
+        </div>${nested}${renderFolderContents(folder.path, rootPath)}
+      </div>`;
+    }).join("")}</div>`;
+  }
   container.innerHTML = state.folderGroups.map((group, index) => {
-    const folders = group.folders.filter((folder) => state.showHiddenFolders || !folder.name.startsWith("."));
-    const hiddenFoldersExist = group.folders.some((folder) => folder.name.startsWith("."));
     const collapsed = state.collapsedRoots.has(group.path);
     return `
       <section class="folder-group panel">
@@ -157,19 +237,88 @@ function renderFolderGroups() {
             <h2>${escapeHtml(group.name)}</h2>
             <span class="folder-group-path" title="${escapeHtml(group.path)}">${escapeHtml(group.path)}</span>
           </div>
-          <button class="folder-toggle-button" type="button" aria-expanded="${!collapsed}" aria-controls="folder-content-${index}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(group.name)}" data-toggle-root="${escapeHtml(group.path)}">${collapsed ? "Expand" : "Collapse"}</button>
+          <div class="folder-group-actions">
+            <button class="folder-toggle-button" type="button" aria-expanded="${state.expandedContents.has(group.path)}" aria-label="${state.expandedContents.has(group.path) ? "Hide" : "View"} contents of ${escapeHtml(group.name)}" data-toggle-contents="${escapeHtml(group.path)}" data-root="${escapeHtml(group.path)}">${state.expandedContents.has(group.path) ? "Hide contents" : "View contents"}</button>
+            <button class="folder-toggle-button" type="button" aria-expanded="${!collapsed}" aria-controls="folder-content-${index}" aria-label="${collapsed ? "Expand" : "Collapse"} ${escapeHtml(group.name)}" data-toggle-root="${escapeHtml(group.path)}">${collapsed ? "Expand" : "Collapse"}</button>
+          </div>
         </div>
         <div class="folder-content" id="folder-content-${index}" ${collapsed ? "hidden" : ""}>
-          ${folders.length
-            ? `<div class="folder-list">${folders.map((folder) => `
-              <div class="folder-row">
-                <span class="folder-name" title="${escapeHtml(folder.path)}">${escapeHtml(folder.name)}</span>
-                <button class="button button-secondary folder-open-button" type="button" data-open-folder="${escapeHtml(folder.path)}">Open in VS Code</button>
-              </div>`).join("")}</div>`
-            : `<div class="folder-empty">${hiddenFoldersExist ? "Only hidden folders are currently hidden." : "No subfolders found."}</div>`}
+          ${renderFolderContents(group.path, group.path)}
+          ${renderFolderItems(group.folders, group.path)}
         </div>
       </section>`;
   }).join("");
+}
+
+async function toggleFolder(path) {
+  if (state.expandedFolders.has(path)) {
+    state.expandedFolders.delete(path);
+    renderFolderGroups();
+    return;
+  }
+  state.expandedFolders.add(path);
+  if (state.folderChildren.has(path)) {
+    renderFolderGroups();
+    return;
+  }
+  state.loadingFolders.add(path);
+  renderFolderGroups();
+  try {
+    const result = await api("folders", { roots: [path] });
+    const group = result.roots[0];
+    state.folderChildren.set(path, group?.folders || []);
+    if (result.errors.length) showToast(result.errors.join(" "), true);
+  } catch (error) {
+    state.expandedFolders.delete(path);
+    showToast(error.message, true);
+  } finally {
+    state.loadingFolders.delete(path);
+    renderFolderGroups();
+  }
+}
+
+async function loadFolderContents(path, root) {
+  state.loadingContents.add(path);
+  renderFolderGroups();
+  try {
+    const result = await api("folder-contents", { folder: path, root });
+    state.folderContents.set(path, result.items);
+    return true;
+  } catch (error) {
+    state.expandedContents.delete(path);
+    showToast(error.message, true);
+    return false;
+  } finally {
+    state.loadingContents.delete(path);
+    renderFolderGroups();
+  }
+}
+
+async function toggleFolderContents(path, root) {
+  if (state.expandedContents.has(path)) {
+    state.expandedContents.delete(path);
+    renderFolderGroups();
+    return;
+  }
+  state.expandedContents.add(path);
+  if (state.folderContents.has(path)) {
+    renderFolderGroups();
+    return;
+  }
+  await loadFolderContents(path, root);
+}
+
+function removeListedFolder(path) {
+  for (const group of state.folderGroups) {
+    group.folders = group.folders.filter((folder) => folder.path !== path);
+  }
+  for (const [parent, folders] of state.folderChildren) {
+    state.folderChildren.set(parent, folders.filter((folder) => folder.path !== path));
+  }
+  state.folderChildren.delete(path);
+  state.expandedFolders.delete(path);
+  state.folderContents.delete(path);
+  state.expandedContents.delete(path);
 }
 
 function switchTab(tab) {
@@ -278,7 +427,7 @@ function appendConsole(command, output = "", failed = false) {
 
 function setBusy(isBusy) {
   state.busy = isBusy;
-  document.querySelectorAll(".action-button, .file-action, #terminal-form button, #scan-button, #scan-folders, #welcome-scan, #changes-refresh, .root-mkdir-button, .root-clone-button, [data-remove-root], [data-open-folder], #clone-submit, #open-vscode").forEach((button) => {
+  document.querySelectorAll(".action-button, .file-action, #terminal-form button, #scan-button, #scan-folders, #welcome-scan, #changes-refresh, .root-mkdir-button, .root-clone-button, [data-remove-root], [data-open-folder], [data-toggle-folder], [data-delete-folder], [data-toggle-contents], [data-open-item], [data-delete-item], #clone-submit, #open-vscode").forEach((button) => {
     button.disabled = isBusy;
   });
 }
@@ -301,6 +450,7 @@ async function loadCachedRepositories() {
       renderRoots();
       scanFolders();
     }
+    await persistRoots();
     applyRepositorySnapshot(cache.repositories);
     const results = await Promise.allSettled(
       state.repositories.map((repo) => refreshRepository(repo.path)),
@@ -330,6 +480,10 @@ async function scanAll() {
 async function scanFolders() {
   if (!state.roots.length) {
     state.folderGroups = [];
+    state.folderChildren.clear();
+    state.folderContents.clear();
+    state.expandedFolders.clear();
+    state.expandedContents.clear();
     renderFolderGroups();
     return;
   }
@@ -337,6 +491,10 @@ async function scanFolders() {
   try {
     const result = await api("folders", { roots: state.roots });
     state.folderGroups = result.roots;
+    state.folderChildren.clear();
+    state.folderContents.clear();
+    state.expandedFolders.clear();
+    state.expandedContents.clear();
     renderFolderGroups();
     if (result.errors.length) showToast(result.errors.join(" "), true);
   } catch (error) {
@@ -456,7 +614,7 @@ function setMode(mode) {
   if (mode === "terminal") $("#terminal-command").focus();
 }
 
-$("#root-form").addEventListener("submit", (event) => {
+$("#root-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = $("#root-input");
   const path = input.value.trim();
@@ -467,13 +625,20 @@ $("#root-form").addEventListener("submit", (event) => {
   }
   state.roots.push(path);
   saveRoots();
+  const saved = await persistRoots();
   renderRoots();
   input.value = "";
-  showToast("Root folder added.");
+  if (saved) showToast("Root folder added.");
   scanFolders();
 });
 
-$("#root-list").addEventListener("click", (event) => {
+$("#root-list").addEventListener("click", async (event) => {
+  const copyButton = event.target.closest("[data-copy-root]");
+  if (copyButton) {
+    const root = state.roots[Number(copyButton.dataset.copyRoot)];
+    if (root) await copyPath(root);
+    return;
+  }
   const mkdirButton = event.target.closest("[data-mkdir-root]");
   if (mkdirButton) {
     const root = state.roots[Number(mkdirButton.dataset.mkdirRoot)];
@@ -498,7 +663,9 @@ $("#root-list").addEventListener("click", (event) => {
   if (!button) return;
   state.roots.splice(Number(button.dataset.removeRoot), 1);
   saveRoots();
+  const saved = await persistRoots();
   renderRoots();
+  if (saved) showToast("Root folder removed.");
   scanFolders();
 });
 
@@ -577,6 +744,109 @@ $("#folder-groups").addEventListener("click", async (event) => {
     renderFolderGroups();
     return;
   }
+  const contentsToggle = event.target.closest("[data-toggle-contents]");
+  if (contentsToggle && !contentsToggle.disabled) {
+    const path = contentsToggle.dataset.toggleContents;
+    state.collapsedRoots.delete(path);
+    await toggleFolderContents(path, contentsToggle.dataset.root);
+    return;
+  }
+  const folderToggle = event.target.closest("[data-toggle-folder]");
+  if (folderToggle && !folderToggle.disabled) {
+    await toggleFolder(folderToggle.dataset.toggleFolder);
+    return;
+  }
+  const copyButton = event.target.closest("[data-copy-folder]");
+  if (copyButton) {
+    await copyPath(copyButton.dataset.copyFolder);
+    return;
+  }
+  const contentsCopyButton = event.target.closest("[data-copy-item]");
+  if (contentsCopyButton) {
+    await copyPath(contentsCopyButton.dataset.copyItem);
+    return;
+  }
+  const openItemButton = event.target.closest("[data-open-item]");
+  if (openItemButton && !openItemButton.disabled) {
+    setBusy(true);
+    try {
+      const result = await api("open-item", {
+        folder: openItemButton.dataset.folder,
+        root: openItemButton.dataset.root,
+        name: openItemButton.dataset.openItem,
+      });
+      if (result.ok) showToast("Opening item in its default application.");
+      else showToast(`Could not open item: ${result.output}`, true);
+    } catch (error) {
+      showToast(error.message, true);
+    } finally {
+      setBusy(false);
+    }
+    return;
+  }
+  const deleteItemButton = event.target.closest("[data-delete-item]");
+  if (deleteItemButton && !deleteItemButton.disabled) {
+    const name = deleteItemButton.dataset.deleteItem;
+    const kind = deleteItemButton.dataset.itemKind;
+    const folder = deleteItemButton.dataset.folder;
+    const root = deleteItemButton.dataset.root;
+    const description = kind === "folder"
+      ? `folder "${name}" and everything inside it`
+      : `item "${name}"`;
+    if (!window.confirm(`Permanently delete ${description}? This cannot be undone.`)) return;
+    setBusy(true);
+    try {
+      const result = await api("delete-item", { folder, root, name });
+      removeListedFolder(result.path);
+      state.folderContents.delete(folder);
+      renderFolderGroups();
+      const contentsLoaded = await loadFolderContents(folder, root);
+      try {
+        const scan = await api("scan", { roots: state.roots });
+        applyRepositorySnapshot(scan.repositories);
+        if (scan.errors.length) {
+          showToast(`Item deleted; repository scan reported errors: ${scan.errors.join(" ")}`, true);
+        } else if (contentsLoaded) {
+          showToast(`Deleted ${name}.`);
+        }
+      } catch (error) {
+        showToast(`Item deleted, but repository cache refresh failed: ${error.message}`, true);
+      }
+    } catch (error) {
+      showToast(error.message, true);
+    } finally {
+      setBusy(false);
+    }
+    return;
+  }
+  const deleteButton = event.target.closest("[data-delete-folder]");
+  if (deleteButton && !deleteButton.disabled) {
+    const folder = deleteButton.dataset.deleteFolder;
+    if (!window.confirm(`Permanently delete "${folder}" and everything inside it? This cannot be undone.`)) return;
+    setBusy(true);
+    try {
+      await api("delete-folder", { folder, root: deleteButton.dataset.root });
+      state.folderChildren.clear();
+      state.expandedFolders.clear();
+      await scanFolders();
+      try {
+        const result = await api("scan", { roots: state.roots });
+        applyRepositorySnapshot(result.repositories);
+        if (result.errors.length) {
+          showToast(`Folder deleted; repository scan reported errors: ${result.errors.join(" ")}`, true);
+        } else {
+          showToast(`Deleted folder ${folder}.`);
+        }
+      } catch (error) {
+        showToast(`Folder deleted, but repository cache refresh failed: ${error.message}`, true);
+      }
+    } catch (error) {
+      showToast(error.message, true);
+    } finally {
+      setBusy(false);
+    }
+    return;
+  }
   const button = event.target.closest("[data-open-folder]");
   if (!button || button.disabled) return;
   setBusy(true);
@@ -589,6 +859,10 @@ $("#folder-groups").addEventListener("click", async (event) => {
   } finally {
     setBusy(false);
   }
+});
+$("#folder-groups").addEventListener("dblclick", async (event) => {
+  const folderName = event.target.closest("[data-folder-path]");
+  if (folderName) await toggleFolder(folderName.dataset.folderPath);
 });
 repositoryList.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-repo]");

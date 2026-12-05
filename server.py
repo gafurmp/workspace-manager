@@ -32,7 +32,7 @@ PORT = 8765
 SKIP_DIRS = {".git", ".hg", ".svn"}
 WATCHED_FILES = ("server.py", "index.html", "styles.css", "app.js")
 RESTART_POLL_SECONDS = 0.5
-CACHE_LOCK = threading.Lock()
+CACHE_LOCK = threading.RLock()
 CACHE_REFRESH_ACTIONS = {"sync", "switch_branch", "checkout", "create_branch"}
 
 
@@ -181,6 +181,44 @@ def _folder_path(value: object) -> Path:
     return folder
 
 
+def _folder_within_root(folder_value: object, root_value: object) -> tuple[Path, Path]:
+    folder = _folder_path(folder_value)
+    root = _folder_path(root_value)
+    if folder != root and not folder.is_relative_to(root):
+        raise RequestError("Folder must be inside the selected root.")
+    return folder, root
+
+
+def _folder_item_path(folder_value: object, root_value: object, name_value: object) -> tuple[Path, Path]:
+    folder, _root = _folder_within_root(folder_value, root_value)
+    if (
+        not isinstance(name_value, str)
+        or not name_value
+        or name_value in {".", ".."}
+        or "/" in name_value
+        or "\\" in name_value
+        or any(ord(character) < 32 or ord(character) == 127 for character in name_value)
+    ):
+        raise RequestError("Choose a valid item inside the folder.")
+    item = folder / name_value
+    if not item.exists() and not item.is_symlink():
+        raise RequestError(f"Folder item does not exist: {item}")
+    return folder, item
+
+
+def _list_folder_contents(folder_value: object, root_value: object) -> dict[str, object]:
+    folder, _root = _folder_within_root(folder_value, root_value)
+    try:
+        entries = sorted(folder.iterdir(), key=lambda item: item.name.casefold())
+    except OSError as exc:
+        raise RequestError(f"Could not list folder contents for {folder}: {exc}", 500) from exc
+    items = []
+    for item in entries:
+        kind = "link" if item.is_symlink() else "folder" if item.is_dir() else "file" if item.is_file() else "other"
+        items.append({"name": item.name, "path": str(item), "kind": kind})
+    return {"folder": str(folder), "items": items}
+
+
 def _create_subfolder(root_value: object, name_value: object) -> dict[str, str]:
     root = _folder_path(root_value)
     if not isinstance(name_value, str) or not name_value.strip():
@@ -199,6 +237,43 @@ def _create_subfolder(root_value: object, name_value: object) -> dict[str, str]:
     except FileExistsError as exc:
         raise RequestError(f"A file or folder named '{name}' already exists in {root}.") from exc
     return {"path": str(destination.resolve()), "name": name}
+
+
+def _delete_folder(folder_value: object, root_value: object) -> dict[str, str]:
+    if not isinstance(folder_value, str) or not folder_value.strip():
+        raise RequestError("A folder path is required.")
+    root = _folder_path(root_value)
+    folder = Path(os.path.abspath(os.path.expanduser(folder_value)))
+    try:
+        resolved = folder.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise RequestError(f"Folder does not exist: {folder}") from exc
+    if not resolved.is_dir():
+        raise RequestError(f"Not a folder: {folder}")
+    if resolved == root or not resolved.is_relative_to(root):
+        raise RequestError("Only subfolders of a configured root can be deleted.")
+    try:
+        if folder.is_symlink():
+            folder.unlink()
+        else:
+            shutil.rmtree(folder)
+    except OSError as exc:
+        raise RequestError(f"Could not delete folder {folder}: {exc}", 500) from exc
+    return {"path": str(folder)}
+
+
+def _delete_folder_item(folder_value: object, root_value: object, name_value: object) -> dict[str, str]:
+    _folder, item = _folder_item_path(folder_value, root_value, name_value)
+    try:
+        if item.is_symlink():
+            item.unlink()
+        elif item.is_dir():
+            shutil.rmtree(item)
+        else:
+            item.unlink()
+    except OSError as exc:
+        raise RequestError(f"Could not delete item {item}: {exc}", 500) from exc
+    return {"path": str(item)}
 
 
 def _git_result(repo: Path, *args: str, timeout: int = 120) -> dict[str, object]:
@@ -291,7 +366,7 @@ def _scan_subfolders(roots: object) -> dict[str, object]:
         folder_groups.append({
             "path": root_path,
             "name": root.name or root_path,
-            "folders": [{"path": str(child.resolve()), "name": child.name} for child in subfolders],
+            "folders": [{"path": str(child), "name": child.name} for child in subfolders],
         })
 
     return {"roots": folder_groups, "errors": errors}
@@ -396,6 +471,41 @@ def _open_in_vscode(repo: Path) -> dict[str, object]:
         "command": display_command,
         "output": (result.stdout + result.stderr).strip() or ("VS Code launch requested." if result.returncode == 0 else ""),
         "returncode": result.returncode,
+    }
+
+
+def _open_in_default_app(path: Path) -> dict[str, object]:
+    if os.name == "nt":
+        try:
+            os.startfile(str(path))
+        except OSError as exc:
+            return {"ok": False, "command": "open", "output": str(exc), "returncode": 1}
+        return {"ok": True, "command": "open", "output": "Application launch requested.", "returncode": 0}
+
+    opener_name = "open" if sys.platform == "darwin" else "xdg-open"
+    opener = shutil.which(opener_name)
+    if not opener:
+        return {
+            "ok": False,
+            "command": opener_name,
+            "output": f"Could not find {opener_name} on PATH.",
+            "returncode": 127,
+        }
+    try:
+        subprocess.Popen(
+            [opener, str(path)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        return {"ok": False, "command": f"{opener_name} {path}", "output": str(exc), "returncode": 1}
+    return {
+        "ok": True,
+        "command": f"{opener_name} {path}",
+        "output": "Application launch requested.",
+        "returncode": 0,
     }
 
 
@@ -590,6 +700,18 @@ def _save_cache(roots: list[str], repositories: list[dict[str, object]]) -> None
     finally:
         if temporary_path is not None and temporary_path.exists():
             temporary_path.unlink()
+
+
+def _persist_roots(value: object) -> dict[str, list[str]]:
+    if not isinstance(value, list) or not all(
+        isinstance(root, str) and root.strip() for root in value
+    ):
+        raise RequestError("Root folders must be a list of non-empty paths.")
+    roots = list(dict.fromkeys(root.strip() for root in value))
+    with CACHE_LOCK:
+        cache = _load_cache()
+        _save_cache(roots, cache["repositories"])
+    return {"roots": roots}
 
 
 def _sync_cache(roots: object) -> dict[str, object]:
@@ -864,10 +986,21 @@ class GitManagerHandler(SimpleHTTPRequestHandler):
 
             if self.path == "/api/scan":
                 response = _sync_cache(body.get("roots"))
+            elif self.path == "/api/roots":
+                response = _persist_roots(body.get("roots"))
             elif self.path == "/api/folders":
                 response = _scan_subfolders(body.get("roots"))
+            elif self.path == "/api/folder-contents":
+                response = _list_folder_contents(body.get("folder"), body.get("root"))
+            elif self.path == "/api/open-item":
+                _folder, item = _folder_item_path(body.get("folder"), body.get("root"), body.get("name"))
+                response = _open_in_default_app(item)
+            elif self.path == "/api/delete-item":
+                response = _delete_folder_item(body.get("folder"), body.get("root"), body.get("name"))
             elif self.path == "/api/open-folder":
                 response = _open_in_vscode(_folder_path(body.get("folder")))
+            elif self.path == "/api/delete-folder":
+                response = _delete_folder(body.get("folder"), body.get("root"))
             elif self.path == "/api/mkdir":
                 response = _create_subfolder(body.get("root"), body.get("name"))
             elif self.path == "/api/clone":

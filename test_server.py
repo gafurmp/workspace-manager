@@ -74,6 +74,32 @@ class GitManagerTests(unittest.TestCase):
             )
             self.assertEqual(result["errors"], [])
 
+            nested_result = server._scan_subfolders([str(first_level)])
+            self.assertEqual(
+                nested_result["roots"][0]["folders"],
+                [{"path": str(nested.resolve()), "name": "nested"}],
+            )
+
+    def test_list_folder_contents_returns_only_immediate_files_and_folders(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            nested = root / "folder" / "nested"
+            nested.mkdir(parents=True)
+            (root / "notes.txt").write_text("content")
+            (nested / "deep.txt").write_text("content")
+
+            result = server._list_folder_contents(str(root), str(root))
+
+            self.assertEqual(
+                result["items"],
+                [
+                    {"name": "folder", "path": str(root / "folder"), "kind": "folder"},
+                    {"name": "notes.txt", "path": str(root / "notes.txt"), "kind": "file"},
+                ],
+            )
+            with self.assertRaises(server.RequestError):
+                server._list_folder_contents(str(root.parent), str(root))
+
     def test_folder_path_requires_an_existing_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
             file_path = Path(temporary) / "file.txt"
@@ -97,6 +123,88 @@ class GitManagerTests(unittest.TestCase):
             with self.assertRaises(server.RequestError):
                 server._create_subfolder(str(root), "../outside")
             self.assertFalse((root.parent / "outside").exists())
+
+    def test_delete_folder_removes_folder_contents_but_not_siblings(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            folder = root / "projects" / "sample"
+            sibling = root / "projects" / "keep"
+            (folder / "nested").mkdir(parents=True)
+            sibling.mkdir()
+            (folder / "nested" / "file.txt").write_text("content")
+
+            result = server._delete_folder(str(folder), str(root))
+
+            self.assertEqual(result["path"], str(folder))
+            self.assertFalse(folder.exists())
+            self.assertTrue(sibling.is_dir())
+
+    def test_delete_folder_rejects_root_and_outside_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "root"
+            outside = Path(temporary) / "outside"
+            root.mkdir()
+            outside.mkdir()
+
+            with self.assertRaises(server.RequestError):
+                server._delete_folder(str(root), str(root))
+            with self.assertRaises(server.RequestError):
+                server._delete_folder(str(outside), str(root))
+
+            self.assertTrue(root.is_dir())
+            self.assertTrue(outside.is_dir())
+
+    def test_delete_folder_unlinks_symlink_without_deleting_target(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "root"
+            target = Path(temporary) / "target"
+            root.mkdir()
+            target.mkdir()
+            link = root / "linked-folder"
+            link.symlink_to(target, target_is_directory=True)
+
+            with self.assertRaises(server.RequestError):
+                server._delete_folder(str(link), str(root))
+
+            self.assertTrue(link.is_symlink())
+            self.assertTrue(target.is_dir())
+
+    def test_delete_folder_item_removes_files_and_folder_contents(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            folder = root / "project"
+            (folder / "nested").mkdir(parents=True)
+            (folder / "file.txt").write_text("content")
+            (folder / "nested" / "deep.txt").write_text("content")
+
+            deleted_file = server._delete_folder_item(str(folder), str(root), "file.txt")
+            deleted_folder = server._delete_folder_item(str(folder), str(root), "nested")
+
+            self.assertEqual(deleted_file["path"], str(folder / "file.txt"))
+            self.assertEqual(deleted_folder["path"], str(folder / "nested"))
+            self.assertFalse((folder / "file.txt").exists())
+            self.assertFalse((folder / "nested").exists())
+            with self.assertRaises(server.RequestError):
+                server._delete_folder_item(str(folder), str(root), "../outside")
+
+    def test_open_in_default_app_uses_the_host_opener(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            item = Path(temporary) / "notes.txt"
+            item.write_text("content")
+            with patch.object(server.shutil, "which", return_value="/usr/bin/open"), patch.object(
+                server.subprocess, "Popen"
+            ) as popen:
+                result = server._open_in_default_app(item)
+
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["output"], "Application launch requested.")
+            popen.assert_called_once_with(
+                ["/usr/bin/open", str(item)],
+                stdin=server.subprocess.DEVNULL,
+                stdout=server.subprocess.DEVNULL,
+                stderr=server.subprocess.DEVNULL,
+                start_new_session=True,
+            )
 
     def test_clone_repository_clones_into_selected_root(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -250,6 +358,29 @@ class GitManagerTests(unittest.TestCase):
             self.assertEqual(cached["repositories"][0]["branch"], result["repositories"][0]["status"]["branch"])
             self.assertEqual(cached["repositories"][0]["name"], "sample")
             self.assertEqual(list(cache_path.parent.iterdir()), [cache_path])
+
+    def test_persist_roots_preserves_cached_repositories(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            cache_path = Path(temporary) / "cache" / "repositories.json"
+            repositories = [{
+                "path": "/projects/sample",
+                "name": "sample",
+                "branch": "main",
+                "remote_url": None,
+            }]
+
+            with patch.object(server, "CACHE_FILE", cache_path):
+                server._save_cache(["/old-root"], repositories)
+                result = server._persist_roots(["/new-root", "/new-root"])
+                cached = server._load_cache()
+
+            self.assertEqual(result, {"roots": ["/new-root"]})
+            self.assertEqual(cached["roots"], ["/new-root"])
+            self.assertEqual(cached["repositories"], repositories)
+
+    def test_persist_roots_rejects_invalid_values(self):
+        with self.assertRaises(server.RequestError):
+            server._persist_roots(["/valid", " "])
 
     def test_application_version_changes_when_watched_source_changes(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -8,8 +8,7 @@ A local web app for finding Git repositories under multiple root folders and run
 - Git installed and available on `PATH`
 - A modern browser
 
-No Python packages or database are required. Root-folder settings are saved in this browser's local storage.
-Repository paths and branch names are atomically cached in `~/.git-manager/repositories.json` and loaded when the app starts. **Scan all** replaces the cache with the current discovery results; **Sync** refreshes it as well.
+No Python packages or database are required. Root-folder settings are saved in this browser's local storage and in `~/.git-manager/repositories.json`, so they can be restored on the next startup. Repository paths and branch names are atomically cached in the same file and loaded when the app starts. **Scan all** replaces the repository cache with the current discovery results; **Sync** refreshes it as well.
 
 ## Run
 
@@ -19,7 +18,7 @@ From this directory:
 python3 server.py
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). In **Folders**, add one or more root-folder paths, create subfolders with **New folder**, browse immediate subfolders, and open each one in VS Code. In **Repositories**, choose **Scan all** to search those same roots recursively for Git repositories.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). In **Folders**, add one or more root-folder paths, create subfolders with **New folder**, and browse folders one level at a time by double-clicking a folder or using its expand button. **View contents** lists immediate files and subfolders; each item can be opened in its default application, deleted with confirmation, or copied by path. Copy any root or listed folder path, open folders in VS Code, or delete them with confirmation; deleting a folder also deletes its contents. In **Repositories**, choose **Scan all** to search those same roots recursively for Git repositories.
 
 Use **Clone here** next to any configured root to clone a repository into that folder. HTTPS, SSH, Git, file, and SCP-style URLs are supported; after a successful clone the repository list and cache refresh automatically.
 
